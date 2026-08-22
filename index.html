@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Najma Lanka — Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --void:#05040d;
+    --nebula:#3a1c71;
+    --cyan:#4fd8e8;
+    --gold:#f0b429;
+    --ash:#8a8fa3;
+    --white:#f5f5fa;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; }
+  html,body{
+    background:var(--void);
+    color:var(--white);
+    font-family:'Inter', sans-serif;
+    overflow-x:hidden;
+    scroll-behavior:smooth;
+  }
+  #canvas-holder{
+    position:fixed; inset:0; z-index:0;
+  }
+  .scroll-track{
+    position:relative; z-index:1;
+    /* total scrollable height drives the camera path */
+    height:800vh;
+  }
+  .hud{
+    position:fixed; inset:0; z-index:5;
+    pointer-events:none;
+  }
+  .topbar{
+    position:absolute; top:0; left:0; right:0;
+    display:flex; justify-content:space-between; align-items:center;
+    padding:22px 28px;
+    font-family:'JetBrains Mono', monospace;
+    font-size:12px; letter-spacing:0.15em;
+    color:var(--ash);
+  }
+  .logo-badge{
+    display:flex; align-items:center; gap:12px;
+    background:linear-gradient(180deg, rgba(13,12,24,0.9), rgba(5,4,13,0.85));
+    border:1px solid rgba(79,216,232,0.25);
+    border-radius:4px;
+    padding:10px 20px 10px 14px;
+    clip-path:polygon(0 0, 100% 0, 100% 78%, 92% 100%, 0 100%);
+  }
+  .logo-badge .star-icon{
+    width:26px; height:26px;
+    color:var(--cyan);
+  }
+  .logo-badge .logo-text{
+    display:flex; flex-direction:column; line-height:1.25;
+  }
+  .logo-badge .logo-text .l1{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:13px; font-weight:500; letter-spacing:0.12em;
+    color:var(--white);
+  }
+  .logo-badge .logo-text .l2{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:13px; font-weight:500; letter-spacing:0.12em;
+    color:var(--gold);
+  }
+  .menu-badge{
+    width:44px; height:44px;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(13,12,24,0.85);
+    border:1px solid rgba(79,216,232,0.25);
+    border-radius:4px;
+    color:var(--cyan);
+    pointer-events:auto;
+    cursor:pointer;
+    position:relative;
+  }
+  .menu-badge:hover{ border-color:rgba(79,216,232,0.5); }
+  .nav-dropdown{
+    position:absolute; top:52px; right:0;
+    background:rgba(10,8,20,0.92);
+    border:1px solid rgba(79,216,232,0.25);
+    border-radius:4px;
+    padding:6px;
+    min-width:180px;
+    opacity:0; visibility:hidden;
+    transform:translateY(-6px);
+    transition:opacity 0.25s ease, transform 0.25s ease, visibility 0.25s;
+    pointer-events:none;
+  }
+  .nav-dropdown.open{
+    opacity:1; visibility:visible; transform:translateY(0);
+    pointer-events:auto;
+  }
+  .nav-dropdown button{
+    display:block; width:100%; text-align:left;
+    background:none; border:none;
+    font-family:'JetBrains Mono', monospace;
+    font-size:12px; letter-spacing:0.1em;
+    color:var(--white); opacity:0.75;
+    padding:10px 12px; cursor:pointer;
+    border-radius:3px;
+  }
+  .nav-dropdown button:hover{
+    background:rgba(79,216,232,0.1); opacity:1; color:var(--cyan);
+  }
+  .topbar .name{
+    color:var(--gold);
+    font-family:'Space Grotesk', sans-serif;
+    font-size:15px;
+    letter-spacing:0.2em;
+    font-weight:500;
+  }
+  .hero{
+    position:absolute; top:50%; left:50%;
+    transform:translate(-50%,-50%);
+    text-align:center;
+    transition:opacity 0.4s ease;
+  }
+  .hero .eyebrow{
+    font-family:'JetBrains Mono', monospace;
+    font-size:12px; letter-spacing:0.35em;
+    color:var(--cyan); margin-bottom:18px;
+  }
+  .hero h1{
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:700;
+    font-size:clamp(2.2rem, 6vw, 4.2rem);
+    letter-spacing:0.02em;
+    line-height:1.05;
+    background:linear-gradient(180deg,#fff, var(--gold) 140%);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .hero p{
+    margin-top:16px;
+    color:var(--ash);
+    font-size:14px;
+    letter-spacing:0.05em;
+  }
+  .scroll-hint{
+    position:absolute; bottom:36px; left:50%; transform:translateX(-50%);
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:0.2em; color:var(--ash);
+  }
+
+  .node-panel{
+    position:absolute;
+    width:min(340px, 80vw);
+    background:rgba(10,8,20,0.55);
+    border:1px solid rgba(240,180,41,0.25);
+    backdrop-filter:blur(10px);
+    padding:22px 24px;
+    border-radius:2px;
+    opacity:0;
+    transform:translateY(14px);
+    transition:opacity 0.5s ease, transform 0.5s ease;
+  }
+  .node-panel.visible{
+    opacity:1;
+    transform:translateY(0);
+  }
+  .node-panel .status{
+    font-family:'JetBrains Mono', monospace;
+    font-size:10px; letter-spacing:0.15em;
+    text-transform:uppercase;
+    margin-bottom:10px;
+  }
+  .node-panel.docked .status{ color:var(--gold); }
+  .node-panel.forming .status{ color:var(--cyan); opacity:0.8; }
+  .node-panel.future .status{ color:var(--ash); }
+  .node-panel h3{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:19px; font-weight:500; margin-bottom:8px;
+  }
+  .node-panel p{
+    font-size:13px; line-height:1.55; color:var(--ash);
+  }
+  .node-panel .tag{
+    display:inline-block; margin-top:12px;
+    font-family:'JetBrains Mono', monospace;
+    font-size:10px; color:var(--white); opacity:0.5;
+  }
+  .node-panel .tag a{
+    color:var(--cyan); opacity:1; text-decoration:none;
+    border-bottom:1px solid rgba(79,216,232,0.4);
+    pointer-events:auto;
+  }
+  .node-panel .tag a:hover{ color:var(--gold); border-color:rgba(240,180,41,0.5); }
+
+  @media (max-width:640px){
+    .node-panel{
+      width:86vw !important;
+      left:7% !important;
+      right:7% !important;
+      padding:16px 16px;
+      max-height:52vh;
+      overflow-y:auto;
+    }
+    /* Anchor by fixed pixel clearance instead of % — percentages collapse
+       relative to a phone's short-but-narrow viewport and end up colliding
+       with the logo badge (top) or the dashboard console (bottom). */
+    #node-1, #node-3, #node-5{
+      top:96px !important;
+      bottom:auto !important;
+    }
+    #node-2, #node-4, #node-6{
+      top:auto !important;
+      bottom:112px !important;
+    }
+    .node-panel h3{ font-size:17px; }
+    .node-panel p{ font-size:12.5px; }
+    .topbar{ padding:18px 18px; }
+    .logo-badge{ padding:8px 14px 8px 10px; }
+    .logo-badge .star-icon{ width:20px; height:20px; }
+    .section-label{ left:18px; top:20px; font-size:10px; }
+    .skills-orbit{ width:82vw; height:82vw; }
+  }
+
+  .section-label{
+    position:absolute; top:44px; left:40px;
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:0.25em; color:var(--ash);
+    opacity:0; transition:opacity 0.5s ease;
+  }
+  .section-label.visible{ opacity:1; }
+
+  .skills-wrap{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    opacity:0; transition:opacity 0.5s ease;
+    pointer-events:none;
+  }
+  .skills-wrap.visible{ opacity:1; pointer-events:auto; }
+  .skills-orbit{
+    position:relative;
+    width:min(560px, 86vw); height:min(560px,86vw);
+  }
+  .orb{
+    position:absolute;
+    width:14px; height:14px; border-radius:50%;
+    background:var(--white);
+    box-shadow:0 0 12px rgba(255,255,255,0.6);
+    cursor:pointer;
+    transform:translate(-50%,-50%);
+  }
+  .orb::after{
+    content:attr(data-label);
+    position:absolute; top:20px; left:50%; transform:translateX(-50%);
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:0.05em;
+    color:var(--ash); white-space:nowrap;
+  }
+  .orb.lit{
+    background:var(--gold);
+    box-shadow:0 0 22px rgba(240,180,41,0.9);
+  }
+  .orb.lit::after{ color:var(--gold); }
+  .skills-center{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    text-align:center;
+    font-family:'JetBrains Mono', monospace;
+    font-size:11px; letter-spacing:0.2em; color:var(--ash);
+    width:140px;
+  }
+
+  .finale{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    opacity:0; transition:opacity 0.8s ease;
+    text-align:center;
+  }
+  .finale.visible{ opacity:1; }
+  .finale h2{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:clamp(1.8rem,5vw,3rem);
+    letter-spacing:0.05em;
+    color:var(--gold);
+  }
+  .finale p{
+    margin-top:14px; color:var(--ash); font-size:13px; letter-spacing:0.05em;
+    max-width:420px;
+  }
+  .finale .contact-links{
+    margin-top:26px; display:flex; gap:24px;
+    font-family:'JetBrains Mono', monospace; font-size:12px;
+    pointer-events:auto;
+  }
+  .finale .contact-links a{ color:var(--cyan); text-decoration:none; letter-spacing:0.1em; }
+  .finale .contact-links a:hover{ color:var(--gold); }
+
+  @media (prefers-reduced-motion: reduce){
+    html{ scroll-behavior:auto; }
+  }
+
+  .lite-note{
+    position:fixed; bottom:14px; right:16px; z-index:5;
+    font-family:'JetBrains Mono', monospace;
+    font-size:10px; color:var(--ash); opacity:0.5;
+  }
+  .status-bar{
+    position:fixed; bottom:16px; left:28px; z-index:5;
+    font-family:'JetBrains Mono', monospace;
+    font-size:12px; letter-spacing:0.05em;
+    color:var(--cyan); opacity:0.85;
+  }
+  .status-bar span{ color:var(--ash); }
+
+  #trail-svg{ pointer-events:none; }
+  .trail-dot{
+    fill:var(--ash);
+    opacity:0.35;
+    filter:url(#starGlow);
+    transform-box: fill-box;
+    transform-origin: center;
+    transition:opacity 0.4s ease, r 0.3s ease, fill 0.4s ease;
+  }
+  .trail-dot.docked.reached{ fill:var(--gold); opacity:1; }
+  .trail-dot.forming.reached{ fill:var(--cyan); opacity:0.9; }
+  .trail-dot.future.reached{ fill:var(--ash); opacity:0.7; }
+  .trail-dot.hovered{ opacity:1; r:1.3; }
+  .trail-dot.active{
+    r:1.4;
+    animation:starPulse 1.6s ease-in-out infinite;
+  }
+  @keyframes starPulse{
+    0%,100%{ transform:scale(1); filter:url(#starGlow) brightness(1); }
+    50%{ transform:scale(1.55); filter:url(#starGlow) brightness(1.6); }
+  }
+  .trail-segment{
+    fill:none;
+    stroke:rgba(240,180,41,0.55);
+    stroke-width:0.18;
+  }
+
+  /* ---------- COCKPIT FRAME OVERLAY ---------- */
+  #cockpit-perspective{
+    position:fixed; inset:0; z-index:3;
+    pointer-events:none;
+    perspective:1200px;
+  }
+  #cockpit-frame{
+    position:absolute; inset:-2%;
+    transform-style:preserve-3d;
+    transition:transform 0.15s ease-out;
+    will-change:transform;
+  }
+  /* Soft vignette so the starfield reads as "viewed through glass" */
+  #cockpit-frame .vignette{
+    position:absolute; inset:0;
+    background:
+      radial-gradient(ellipse at center, transparent 40%, rgba(5,4,13,0.55) 92%),
+      linear-gradient(rgba(5,4,13,0.35), transparent 18%, transparent 82%, rgba(5,4,13,0.45));
+  }
+  /* Glass reflection streak - shifts with mouse to feel like light on glass */
+  #cockpit-frame .glass-streak{
+    position:absolute; inset:0;
+    background:linear-gradient(
+      115deg,
+      transparent 30%,
+      rgba(255,255,255,0.05) 46%,
+      rgba(79,216,232,0.09) 50%,
+      rgba(255,255,255,0.04) 54%,
+      transparent 68%
+    );
+    background-size:220% 220%;
+    background-position:var(--streak-x, 50%) var(--streak-y, 50%);
+    mix-blend-mode:screen;
+  }
+  #cockpit-frame svg{
+    position:absolute; inset:0;
+    width:100%; height:100%;
+    overflow:visible;
+  }
+  #cockpit-frame .bracket{
+    fill:none;
+    stroke:rgba(79,216,232,0.5);
+    stroke-width:1.5;
+  }
+  #cockpit-frame .bracket-accent{
+    fill:none;
+    stroke:rgba(240,180,41,0.6);
+    stroke-width:1.5;
+  }
+  #cockpit-frame .corner-glow{
+    fill:none;
+    stroke:rgba(79,216,232,0.12);
+    stroke-width:8;
+  }
+  #cockpit-frame .console-panel{
+    stroke:rgba(79,216,232,0.35);
+    stroke-width:0.4;
+  }
+  #cockpit-frame .console-rim{
+    fill:none;
+    stroke:rgba(240,180,41,0.5);
+    stroke-width:0.5;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-holder"></div>
+
+<div class="scroll-track"></div>
+
+<!-- Cockpit frame: pure decoration, never blocks interaction -->
+<div id="cockpit-perspective">
+  <div id="cockpit-frame">
+    <div class="vignette"></div>
+    <svg preserveAspectRatio="none" viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="consoleBevel" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#0d0c18" stop-opacity="0.97"/>
+          <stop offset="60%" stop-color="#05040d" stop-opacity="0.95"/>
+          <stop offset="100%" stop-color="#000000" stop-opacity="0.98"/>
+        </linearGradient>
+        <linearGradient id="consoleEdgeLight" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#4fd8e8" stop-opacity="0"/>
+          <stop offset="50%" stop-color="#4fd8e8" stop-opacity="0.55"/>
+          <stop offset="100%" stop-color="#4fd8e8" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient id="pillarBevelL" x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#000000" stop-opacity="0.95"/>
+          <stop offset="75%" stop-color="#0d0c18" stop-opacity="0.85"/>
+          <stop offset="100%" stop-color="#4fd8e8" stop-opacity="0.25"/>
+        </linearGradient>
+        <linearGradient id="pillarBevelR" x1="100%" y1="0%" x2="0%" y2="0%">
+          <stop offset="0%" stop-color="#000000" stop-opacity="0.95"/>
+          <stop offset="75%" stop-color="#0d0c18" stop-opacity="0.85"/>
+          <stop offset="100%" stop-color="#4fd8e8" stop-opacity="0.25"/>
+        </linearGradient>
+        <radialGradient id="joystickGlow" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stop-color="#f0b429" stop-opacity="0.9"/>
+          <stop offset="100%" stop-color="#f0b429" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+
+      <!-- BOTTOM dashboard: taller, more presence, gentle curve -->
+      <path d="M 0,100 L 0,80 C 18,72 34,68 50,69 C 66,68 82,72 100,80 L 100,100 Z" fill="url(#consoleBevel)" />
+      <path class="console-rim" d="M 0,80 C 18,72 34,68 50,69 C 66,68 82,72 100,80" />
+      <path d="M 0,79 C 18,71 34,67 50,68 C 66,67 82,71 100,79" fill="none" stroke="url(#consoleEdgeLight)" stroke-width="0.8"/>
+      <!-- dash detail lines -->
+      <path d="M 30,86 L 42,84.5" stroke="rgba(79,216,232,0.35)" stroke-width="0.4" fill="none"/>
+      <path d="M 58,84.5 L 70,86" stroke="rgba(79,216,232,0.35)" stroke-width="0.4" fill="none"/>
+
+      <!-- Joystick + hand suggestion, bottom-right, bigger and glowing -->
+      <ellipse cx="86" cy="93" rx="13" ry="9" fill="url(#joystickGlow)" opacity="0.35"/>
+      <path d="M 82,100 L 83.5,90 C 84,86.5 88,86.5 88.5,90 L 90,100 Z" fill="url(#consoleBevel)" stroke="rgba(240,180,41,0.4)" stroke-width="0.3"/>
+      <ellipse cx="86" cy="88.5" rx="3.4" ry="2.4" fill="#0d0c18" stroke="rgba(240,180,41,0.65)" stroke-width="0.4"/>
+      <ellipse cx="86" cy="88.5" rx="1.3" ry="0.9" fill="rgba(240,180,41,0.55)"/>
+      <!-- knuckle hints, simple curved strokes to suggest a gripping hand -->
+      <path d="M 79,99 C 80,95.5 82,93 84,91.5" stroke="rgba(255,255,255,0.12)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      <path d="M 93,99 C 92,95.5 90,93 88,91.5" stroke="rgba(255,255,255,0.12)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+
+      <!-- Corner brackets -->
+      <path class="corner-glow" d="M 0,10 L 0,0 L 10,0" />
+      <path class="bracket" d="M 0,10 L 0,0 L 10,0" />
+      <path class="bracket-accent" d="M 2.5,2.5 L 6,2.5" />
+
+      <path class="corner-glow" d="M 90,0 L 100,0 L 100,10" />
+      <path class="bracket" d="M 90,0 L 100,0 L 100,10" />
+      <path class="bracket-accent" d="M 94,2.5 L 97.5,2.5" />
+
+      <line class="bracket" x1="46" y1="98.5" x2="54" y2="98.5" stroke-dasharray="1.5,1" />
+    </svg>
+    <div class="glass-streak"></div>
+  </div>
+</div>
+
+<div class="hud">
+  <div class="topbar">
+    <div class="logo-badge">
+      <svg class="star-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3">
+        <path d="M12 2 L14 9 L21 9 L15.5 13.5 L17.5 21 L12 16.5 L6.5 21 L8.5 13.5 L3 9 L10 9 Z"/>
+      </svg>
+      <div class="logo-text">
+        <span class="l1">NAJMA</span>
+        <span class="l2">PORTFOLIO</span>
+      </div>
+    </div>
+    <div class="menu-badge" id="menuBadge">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+        <line x1="3" y1="7" x2="21" y2="7"/><line x1="3" y1="14" x2="21" y2="14"/><line x1="3" y1="21" x2="21" y2="21"/>
+      </svg>
+      <div class="nav-dropdown" id="navDropdown">
+        <button data-target="hero">✦ Hero</button>
+        <button data-target="projects">◆ Projects</button>
+        <button data-target="skills">◆ Skills</button>
+        <button data-target="finale">◆ Contact</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero" id="hero">
+    <div class="eyebrow">MISSION: ARCHITECTING DIGITAL GALAXIES</div>
+    <h1>NAJMA LANKA</h1>
+    <p>CS Engineer &nbsp;·&nbsp; Full-Stack Developer &nbsp;·&nbsp; React.js &nbsp;·&nbsp; Computer Vision &amp; Deep Learning</p>
+  </div>
+  <div class="scroll-hint" id="scrollHint">SCROLL TO NAVIGATE ↓</div>
+
+  <div class="section-label" id="label-projects">01 · PROJECT NODES</div>
+  <div class="section-label" id="label-skills">02 · SKILL CONSTELLATION</div>
+  <div class="section-label" id="label-finale">03 · TRANSMISSION</div>
+
+  <!-- Constellation trail: grows as the user scrolls through project nodes -->
+  <svg id="trail-svg" preserveAspectRatio="none" viewBox="0 0 100 100" style="position:absolute; inset:0; width:100%; height:100%;">
+    <defs>
+      <filter id="starGlow" x="-200%" y="-200%" width="500%" height="500%">
+        <feGaussianBlur stdDeviation="1.2" result="blur"/>
+        <feMerge>
+          <feMergeNode in="blur"/>
+          <feMergeNode in="SourceGraphic"/>
+        </feMerge>
+      </filter>
+    </defs>
+    <g id="trail-segments"></g>
+    <g id="trail-dots"></g>
+  </svg>
+
+  <!-- Project nodes -->
+  <div class="node-panel docked" id="node-1" style="top:22%; left:8%;">
+    <div class="status">● Docked / Live Repo</div>
+    <h3>VocalEye</h3>
+    <p>AI assistant for real-time scene analysis, built to describe surroundings for visually impaired users.</p>
+    <span class="tag">GitHub link coming soon · Mini Project, 3rd Year</span>
+  </div>
+
+  <div class="node-panel docked" id="node-2" style="top:58%; right:8%; left:auto;">
+    <div class="status">● Docked / Live Repo</div>
+    <h3>AI Recipe Recommender</h3>
+    <p>Recommendation engine that suggests recipes based on available ingredients, with offline functionality.</p>
+    <span class="tag"><a href="https://github.com/Najma222/pantry-chef" target="_blank" rel="noopener">View on GitHub ↗</a> · Not deployed</span>
+  </div>
+
+  <div class="node-panel docked" id="node-3" style="top:22%; left:8%;">
+    <div class="status">● Docked / Live Repo</div>
+    <h3>Student Management System</h3>
+    <p>Full database-driven web application for managing student records, built for a DBMS coursework project.</p>
+    <span class="tag"><a href="https://github.com/Najma222/Student_management" target="_blank" rel="noopener">View on GitHub ↗</a> · Not deployed</span>
+  </div>
+
+  <div class="node-panel forming" id="node-4" style="top:58%; right:8%; left:auto;">
+    <div class="status">◐ Forming / In Progress</div>
+    <h3>Alumni Connect Platform</h3>
+    <p>A web platform built into the college site to connect current students with alumni for mentorship and networking.</p>
+    <span class="tag">Private repository · In development</span>
+  </div>
+
+  <div class="node-panel forming" id="node-5" style="top:22%; left:8%;">
+    <div class="status">◐ Forming / In Progress</div>
+    <h3>Hyperlocal Marketplace</h3>
+    <p>A platform connecting local bakers, small business owners, and neighborhood makers with nearby customers.</p>
+    <span class="tag">Repo not pushed yet · In development</span>
+  </div>
+
+  <div class="node-panel future" id="node-6" style="top:58%; right:8%; left:auto;">
+    <div class="status">○ Not Yet Launched</div>
+    <h3>Deepfake Detection System</h3>
+    <p>Final-year major project: detecting deepfakes across audio and image media.</p>
+    <span class="tag">Planned</span>
+  </div>
+
+  <!-- Skills -->
+  <div class="skills-wrap" id="skillsWrap">
+    <div class="skills-orbit" id="orbit">
+      <div class="skills-center">HOVER EACH<br/>STAR TO LIGHT IT</div>
+    </div>
+  </div>
+
+  <!-- Finale -->
+  <div class="finale" id="finale">
+    <h2>✦ NAJMA</h2>
+    <p>Najma means "star." Every project above is one still finding its light. Thanks for flying through my sky — let's build something together.</p>
+    <div class="contact-links">
+      <a href="mailto:lankanajma@gmail.com">EMAIL</a>
+      <a href="https://github.com/Najma222" target="_blank" rel="noopener">GITHUB</a>
+      <a href="https://www.linkedin.com/in/najma-lanka-77aa042b9" target="_blank" rel="noopener">LINKEDIN</a>
+    </div>
+  </div>
+</div>
+
+<div class="lite-note" id="liteNote"></div>
+<div class="status-bar">&gt; <span id="warp-readout">WARP 0.0c</span> <span>| NODE_LOCK: NAJMA_SECTOR</span></div>
+
+<!-- Quick-nav menu: deliberately independent of the Three.js engine below,
+     so the menu always works even if the 3D scene fails to load. -->
+<script>
+(function(){
+  const menuBadge = document.getElementById('menuBadge');
+  const navDropdown = document.getElementById('navDropdown');
+  const scrollTrack = document.querySelector('.scroll-track');
+  const prefersReducedNav = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function maxScroll(){ return scrollTrack.offsetHeight - window.innerHeight; }
+  function clamp01(t){ return Math.min(Math.max(t,0),1); }
+
+  // Section fractions match the main scroll-track layout used by the 3D engine
+  function goToSection(name){
+    const targets = { hero:0, projects:0.10, skills:0.65, finale:0.87 };
+    const targetScroll = clamp01(targets[name] ?? 0) * maxScroll();
+    window.scrollTo({ top: targetScroll, behavior: prefersReducedNav ? 'auto' : 'smooth' });
+  }
+
+  menuBadge.addEventListener('click', (e)=>{
+    e.stopPropagation();
+    navDropdown.classList.toggle('open');
+  });
+  navDropdown.querySelectorAll('button').forEach(btn=>{
+    btn.addEventListener('click', (e)=>{
+      e.stopPropagation();
+      goToSection(btn.dataset.target);
+      navDropdown.classList.remove('open');
+    });
+  });
+  document.addEventListener('click', ()=>{
+    navDropdown.classList.remove('open');
+  });
+})();
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+  const canvasHolder = document.getElementById('canvas-holder');
+  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- THREE.JS SCENE ----------
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 200);
+  camera.position.z = 5;
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  canvasHolder.appendChild(renderer.domElement);
+
+  // Starfield: two layers for depth
+  function makeStarField(count, radius, size, color){
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(count * 3);
+    for(let i=0;i<count;i++){
+      const r = radius * Math.cbrt(Math.random());
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos((Math.random()*2)-1);
+      positions[i*3]     = r * Math.sin(phi) * Math.cos(theta);
+      positions[i*3+1]   = r * Math.sin(phi) * Math.sin(theta);
+      positions[i*3+2]   = r * Math.cos(phi) - radius/2;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+    const mat = new THREE.PointsMaterial({
+      color:color, size:size, transparent:true, opacity:0.85,
+      blending:THREE.AdditiveBlending, depthWrite:false
+    });
+    return new THREE.Points(geo, mat);
+  }
+
+  // Scale scene weight to device capability so phones get the same feel,
+  // not a laggier version of it.
+  const isSmallScreen = window.innerWidth < 760;
+  const densityScale = isSmallScreen ? 0.45 : 1;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, isSmallScreen ? 1.5 : 2));
+
+  const farStars = makeStarField(Math.round(3500*densityScale), 90, 0.18, 0x8a8fa3);
+  const goldStars = makeStarField(Math.round(250*densityScale), 60, 0.5, 0xf0b429);
+  scene.add(farStars, goldStars);
+
+  // ---------- WARP STREAK SYSTEM ----------
+  // Each streak is a line segment (head -> tail). Tail length grows with
+  // scroll velocity, so at rest they read as short dashes/dots, and at
+  // high scroll speed they stretch into full light-speed streaks.
+  function makeStarStreaks(count, radius, colorHead){
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(count * 2 * 3);
+    const colors = new Float32Array(count * 2 * 3);
+    const base = [];
+    const c = new THREE.Color(colorHead);
+
+    for(let i=0;i<count;i++){
+      const r = radius * Math.cbrt(Math.random());
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos((Math.random()*2)-1);
+      const x = r * Math.sin(phi) * Math.cos(theta);
+      const y = r * Math.sin(phi) * Math.sin(theta);
+      const z = r * Math.cos(phi) - radius/2;
+      base.push({ x, y, z, spd: 0.6 + Math.random()*1.4 });
+
+      const idx = i*6;
+      positions[idx]=x; positions[idx+1]=y; positions[idx+2]=z;
+      positions[idx+3]=x; positions[idx+4]=y; positions[idx+5]=z;
+
+      // head = bright color, tail = near-black (fades via additive blending)
+      colors[idx]=c.r; colors[idx+1]=c.g; colors[idx+2]=c.b;
+      colors[idx+3]=0.02; colors[idx+4]=0.02; colors[idx+5]=0.03;
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors,3));
+    const mat = new THREE.LineBasicMaterial({
+      vertexColors:true, transparent:true, opacity:0.95,
+      blending:THREE.AdditiveBlending, depthWrite:false
+    });
+    const mesh = new THREE.LineSegments(geo, mat);
+    mesh.userData.base = base;
+    mesh.userData.radius = radius;
+    return mesh;
+  }
+
+  const warpStreaks = makeStarStreaks(Math.round(1400*densityScale), 50, 0x4fd8e8);
+  const warpStreaksGold = makeStarStreaks(Math.round(220*densityScale), 55, 0xf0b429);
+  scene.add(warpStreaks, warpStreaksGold);
+
+  // Current warp intensity, driven by scroll speed, read inside the render loop
+  let warpIntensity = 0.08;
+
+  function updateStreakMesh(mesh, delta){
+    const posAttr = mesh.geometry.attributes.position;
+    const arr = posAttr.array;
+    const base = mesh.userData.base;
+    const radius = mesh.userData.radius;
+    const stretch = 0.4 + warpIntensity * 6.5;   // tail length
+    const travel = (1.2 + warpIntensity * 14) * delta;
+
+    for(let i=0;i<base.length;i++){
+      const s = base[i];
+      s.z += travel * s.spd;
+      if(s.z > radius/2){ s.z -= radius; }
+      const idx = i*6;
+      arr[idx]=s.x; arr[idx+1]=s.y; arr[idx+2]=s.z;               // head
+      arr[idx+3]=s.x; arr[idx+4]=s.y; arr[idx+5]=s.z - stretch;   // tail
+    }
+    posAttr.needsUpdate = true;
+  }
+
+  // Nebula haze - a few large soft sprites
+  function makeNebula(){
+    const group = new THREE.Group();
+    const colors = [0x3a1c71, 0x4fd8e8, 0x1a0f33];
+    for(let i=0;i<6;i++){
+      const geo = new THREE.SphereGeometry(6 + Math.random()*6, 12, 12);
+      const mat = new THREE.MeshBasicMaterial({
+        color: colors[i % colors.length],
+        transparent:true, opacity:0.045
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        (Math.random()-0.5) * 60,
+        (Math.random()-0.5) * 40,
+        -20 - Math.random()*60
+      );
+      group.add(mesh);
+    }
+    return group;
+  }
+  scene.add(makeNebula());
+
+  // Constellation line (drawn between docked project node "star anchors")
+  const anchorPositions = [
+    new THREE.Vector3(-4, 2, -8),
+    new THREE.Vector3(4, -1, -18),
+    new THREE.Vector3(-3, -2, -28),
+  ];
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([anchorPositions[0]]);
+  const lineMat = new THREE.LineBasicMaterial({ color:0xf0b429, transparent:true, opacity:0.5 });
+  const constellationLine = new THREE.Line(lineGeo, lineMat);
+  scene.add(constellationLine);
+
+  // Small glowing anchor spheres at each node position
+  anchorPositions.forEach(pos=>{
+    const geo = new THREE.SphereGeometry(0.12, 16, 16);
+    const mat = new THREE.MeshBasicMaterial({ color:0xf0b429 });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.copy(pos);
+    scene.add(m);
+  });
+
+  window.addEventListener('resize', ()=>{
+    camera.aspect = window.innerWidth/window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Parallax / steering tilt — pointermove unifies mouse-move (desktop) and
+  // finger-drag (touch), so both platforms drive the exact same interaction.
+  let mouseX = 0, mouseY = 0;
+  const cockpitFrame = document.getElementById('cockpit-frame');
+  window.addEventListener('pointermove', (e)=>{
+    mouseX = (e.clientX / window.innerWidth - 0.5);
+    mouseY = (e.clientY / window.innerHeight - 0.5);
+
+    if(!prefersReduced && cockpitFrame){
+      // Tilt the cockpit frame opposite the pointer for a "looking around" feel
+      const tiltX = mouseY * 6;   // rotateX
+      const tiltY = -mouseX * 8;  // rotateY
+      cockpitFrame.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale(1.03)`;
+      cockpitFrame.style.setProperty('--streak-x', (50 + mouseX*40) + '%');
+      cockpitFrame.style.setProperty('--streak-y', (50 + mouseY*40) + '%');
+    }
+  }, { passive:true });
+
+  // ---------- SCROLL-DRIVEN CAMERA PATH ----------
+  const scrollTrack = document.querySelector('.scroll-track');
+  const maxScroll = () => scrollTrack.offsetHeight - window.innerHeight;
+
+  function getScrollProgress(){
+    return Math.min(Math.max(window.scrollY / maxScroll(), 0), 1);
+  }
+
+  // Section boundaries (as fraction of scroll)
+  const SECTIONS = {
+    hero:      [0.00, 0.08],
+    nodes:     [0.08, 0.62],
+    skills:    [0.62, 0.85],
+    finale:    [0.85, 1.00]
+  };
+
+  function lerp(a,b,t){ return a + (b-a)*t; }
+  function clamp01(t){ return Math.min(Math.max(t,0),1); }
+
+  let baseWarp = 0.15;
+  let scrollSpike = 0;
+  let lastScrollY = window.scrollY;
+  const clock = new THREE.Clock();
+
+  const hero = document.getElementById('hero');
+  const scrollHint = document.getElementById('scrollHint');
+  const warpReadout = document.getElementById('warp-readout');
+  const labelProjects = document.getElementById('label-projects');
+  const labelSkills = document.getElementById('label-skills');
+  const labelFinale = document.getElementById('label-finale');
+  const skillsWrap = document.getElementById('skillsWrap');
+  const finale = document.getElementById('finale');
+
+  const nodePanels = [1,2,3,4,5,6].map(i=>document.getElementById('node-'+i));
+  // Each node becomes visible within its own scroll slice inside "nodes" section
+  const nodeSlice = (SECTIONS.nodes[1]-SECTIONS.nodes[0]) / nodePanels.length;
+
+  // ---------- 2D CONSTELLATION TRAIL (screen-space, connects project nodes) ----------
+  const trailAnchors = [
+    { x:16, y:34, status:'docked',  label:'VocalEye' },
+    { x:34, y:52, status:'docked',  label:'AI Recipe Recommender' },
+    { x:52, y:38, status:'docked',  label:'Student Management System' },
+    { x:68, y:56, status:'forming', label:'Alumni Connect Platform' },
+    { x:48, y:70, status:'forming', label:'Hyperlocal Marketplace' },
+    { x:84, y:62, status:'future',  label:'Deepfake Detection System' },
+  ];
+  const trailSegmentsGroup = document.getElementById('trail-segments');
+  const trailDotsGroup = document.getElementById('trail-dots');
+  const trailPathEls = [];
+  const trailDotEls = [];
+
+  for(let i=0;i<trailAnchors.length-1;i++){
+    const a = trailAnchors[i], b = trailAnchors[i+1];
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d', `M ${a.x},${a.y} L ${b.x},${b.y}`);
+    path.setAttribute('class','trail-segment');
+    trailSegmentsGroup.appendChild(path);
+    const len = path.getTotalLength();
+    path.style.strokeDasharray = len;
+    path.style.strokeDashoffset = len;
+    trailPathEls.push({ el:path, len });
+  }
+
+  // Jump the scroll position so a given project's node lands in view
+  function goToNode(i){
+    const targetP = SECTIONS.nodes[0] + (i + 0.45) * nodeSlice;
+    const targetScroll = clamp01(targetP) * maxScroll();
+    window.scrollTo({ top: targetScroll, behavior: prefersReduced ? 'auto' : 'smooth' });
+  }
+
+  trailAnchors.forEach((a,i)=>{
+    // wrapper group: hit-area circle (invisible, bigger, for easy tapping) + visible star dot
+    const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+    g.setAttribute('class','trail-dot-group');
+    g.style.cursor = 'pointer';
+    g.style.pointerEvents = 'auto';
+
+    const hitArea = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    hitArea.setAttribute('cx', a.x); hitArea.setAttribute('cy', a.y);
+    hitArea.setAttribute('r', 3.2);
+    hitArea.setAttribute('fill', 'transparent');
+    g.appendChild(hitArea);
+
+    const dot = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    dot.setAttribute('cx', a.x);
+    dot.setAttribute('cy', a.y);
+    dot.setAttribute('r', 0.9);
+    dot.setAttribute('class', 'trail-dot ' + a.status);
+    g.appendChild(dot);
+
+    const title = document.createElementNS('http://www.w3.org/2000/svg','title');
+    title.textContent = a.label;
+    g.appendChild(title);
+
+    g.addEventListener('click', ()=>goToNode(i));
+    g.addEventListener('mouseenter', ()=>dot.classList.add('hovered'));
+    g.addEventListener('mouseleave', ()=>dot.classList.remove('hovered'));
+
+    trailDotsGroup.appendChild(g);
+    trailDotEls.push(dot);
+  });
+
+  function updateTrail(nodeProgressRaw){
+    const activeIndex = Math.floor(clamp01(nodeProgressRaw / trailAnchors.length) * trailAnchors.length + 0.0001);
+    trailDotEls.forEach((dot,i)=>{
+      const reached = nodeProgressRaw > i;
+      const isActive = i === activeIndex && nodeProgressRaw < trailAnchors.length && nodeProgressRaw >= i;
+      dot.classList.toggle('reached', reached);
+      dot.classList.toggle('active', isActive);
+    });
+    trailPathEls.forEach((seg,i)=>{
+      const segT = clamp01(nodeProgressRaw - i);
+      seg.el.style.strokeDashoffset = seg.len * (1 - segT);
+    });
+  }
+
+  function updateScene(){
+    const p = getScrollProgress();
+
+    // Camera dolly forward through the whole track, with gentle drift
+    const zDepth = lerp(5, -34, p);
+    camera.position.z = zDepth + (prefersReduced?0:Math.sin(p*Math.PI*2)*0.4);
+    camera.position.x = lerp(0, -1, p) + (prefersReduced?0:mouseX*0.6);
+    camera.position.y = lerp(0, 0.5, p) + (prefersReduced?0:-mouseY*0.4);
+    camera.rotation.z = prefersReduced?0:mouseX*0.03;
+
+    farStars.rotation.y += 0.0002;
+    goldStars.rotation.y += 0.0003;
+    warpStreaks.rotation.y += 0.00015;
+    warpStreaksGold.rotation.y += 0.0002;
+
+    // warp speed readout + streak intensity baseline
+    const speed = (p < SECTIONS.nodes[0]) ? lerp(2,9.8,p/SECTIONS.nodes[0]) : lerp(9.8,1.2, clamp01((p-SECTIONS.nodes[0])/0.3));
+    warpReadout.textContent = 'WARP ' + speed.toFixed(1) + 'c';
+    baseWarp = clamp01(speed/10);
+
+    // extra spike from how fast the user is actively scrolling right now
+    const dy = Math.abs(window.scrollY - lastScrollY);
+    lastScrollY = window.scrollY;
+    scrollSpike = Math.min(1.6, scrollSpike + dy/26);
+
+    // Hero fade
+    const heroT = clamp01(1 - p / SECTIONS.hero[1]);
+    hero.style.opacity = heroT;
+    scrollHint.style.opacity = heroT;
+
+    // Section labels
+    labelProjects.classList.toggle('visible', p >= SECTIONS.nodes[0] && p < SECTIONS.nodes[1]);
+    labelSkills.classList.toggle('visible', p >= SECTIONS.skills[0] && p < SECTIONS.skills[1]);
+    labelFinale.classList.toggle('visible', p >= SECTIONS.finale[0]);
+
+    // Node panels: reveal one at a time in sequence
+    nodePanels.forEach((panel, i)=>{
+      const start = SECTIONS.nodes[0] + i*nodeSlice;
+      const end = start + nodeSlice;
+      const active = p >= start && p < end + 0.01;
+      panel.classList.toggle('visible', active && p < SECTIONS.skills[0]);
+    });
+
+    // Constellation trail: continuous progress across the 6 project nodes
+    const nodeProgressRaw = clamp01((p - SECTIONS.nodes[0]) / (SECTIONS.nodes[1]-SECTIONS.nodes[0])) * nodePanels.length;
+    updateTrail(nodeProgressRaw);
+
+    // Constellation line grows as docked nodes (1-3) are passed
+    const passedDocked = Math.min(3, Math.max(0, Math.floor((p - SECTIONS.nodes[0]) / nodeSlice) + (p>SECTIONS.nodes[0]?1:0)));
+    const pts = anchorPositions.slice(0, Math.max(1,Math.min(passedDocked,3)));
+    if(pts.length >= 1){
+      lineGeo.setFromPoints(pts.length>1?pts:[pts[0],pts[0]]);
+    }
+
+    // Skills section
+    const inSkills = p >= SECTIONS.skills[0] && p < SECTIONS.skills[1];
+    skillsWrap.classList.toggle('visible', inSkills);
+
+    // Finale
+    const inFinale = p >= SECTIONS.finale[0];
+    finale.classList.toggle('visible', inFinale);
+  }
+
+  window.addEventListener('scroll', updateScene, { passive:true });
+
+  function animate(){
+    requestAnimationFrame(animate);
+    const delta = Math.min(clock.getDelta(), 0.05);
+
+    // decay the scroll-velocity spike, blend into overall warp intensity
+    scrollSpike *= 0.92;
+    warpIntensity = Math.min(1.8, baseWarp + scrollSpike);
+
+    updateStreakMesh(warpStreaks, delta);
+    updateStreakMesh(warpStreaksGold, delta);
+
+    renderer.render(scene, camera);
+  }
+  animate();
+  updateScene();
+
+  // ---------- SKILL ORBS ----------
+  const skills = ['React','Three.js','Node.js','Python','SQL','Git','TensorFlow','UI/UX'];
+  const orbit = document.getElementById('orbit');
+  const orbEls = [];
+  skills.forEach((skill, i)=>{
+    const angle = (i / skills.length) * Math.PI * 2 - Math.PI/2;
+    const radiusPct = 42;
+    const x = 50 + radiusPct * Math.cos(angle);
+    const y = 50 + radiusPct * Math.sin(angle);
+    const orb = document.createElement('div');
+    orb.className = 'orb';
+    orb.style.left = x + '%';
+    orb.style.top = y + '%';
+    orb.dataset.label = skill;
+    orbit.appendChild(orb);
+    orbEls.push(orb);
+
+    orb.addEventListener('mouseenter', ()=>{
+      orb.classList.add('lit');
+      checkAllLit();
+    });
+    // Touch has no hover state — tapping does the same job as hovering does on desktop
+    orb.addEventListener('touchstart', ()=>{
+      orb.classList.add('lit');
+      checkAllLit();
+    }, { passive:true });
+  });
+
+  const skillsCenter = document.querySelector('.skills-center');
+  function checkAllLit(){
+    const allLit = orbEls.every(o=>o.classList.contains('lit'));
+    if(allLit){
+      skillsCenter.innerHTML = '✦ CONSTELLATION<br/>COMPLETE';
+      skillsCenter.style.color = '#f0b429';
+    }
+  }
+
+  // Reduced motion note
+  if(prefersReduced){
+    document.getElementById('liteNote').textContent = 'Reduced motion mode active';
+  }
+
+  // ---------- COMET CURSOR TRAIL ----------
+  // The user IS the shooting star: a small comet with a fading tail follows
+  // the pointer — mouse cursor on desktop, finger drag on touch, same effect.
+  if(!prefersReduced){
+    const trailCanvas = document.createElement('canvas');
+    trailCanvas.style.cssText = 'position:fixed;inset:0;z-index:6;pointer-events:none;';
+    document.body.appendChild(trailCanvas);
+    const tctx = trailCanvas.getContext('2d');
+    function resizeTrail(){
+      trailCanvas.width = window.innerWidth;
+      trailCanvas.height = window.innerHeight;
+    }
+    resizeTrail();
+    window.addEventListener('resize', resizeTrail);
+
+    const particles = [];
+    let cx = window.innerWidth/2, cy = window.innerHeight/2;
+    let px = cx, py = cy;
+
+    window.addEventListener('pointermove', (e)=>{
+      cx = e.clientX; cy = e.clientY;
+    }, { passive:true });
+
+    function drawTrail(){
+      requestAnimationFrame(drawTrail);
+      const dist = Math.hypot(cx-px, cy-py);
+      if(dist > 1.5){
+        particles.push({ x:cx, y:cy, life:1, size: 2 + Math.min(dist*0.15, 3) });
+        px = cx; py = cy;
+      }
+      tctx.clearRect(0,0,trailCanvas.width, trailCanvas.height);
+      for(let i=particles.length-1;i>=0;i--){
+        const pt = particles[i];
+        pt.life -= 0.035;
+        if(pt.life <= 0){ particles.splice(i,1); continue; }
+        const grad = tctx.createRadialGradient(pt.x,pt.y,0,pt.x,pt.y,pt.size*3);
+        grad.addColorStop(0, `rgba(240,180,41,${pt.life*0.9})`);
+        grad.addColorStop(0.5, `rgba(79,216,232,${pt.life*0.4})`);
+        grad.addColorStop(1, 'rgba(79,216,232,0)');
+        tctx.fillStyle = grad;
+        tctx.beginPath();
+        tctx.arc(pt.x, pt.y, pt.size*3*pt.life, 0, Math.PI*2);
+        tctx.fill();
+      }
+      if(particles.length > 120) particles.splice(0, particles.length-120);
+    }
+    drawTrail();
+  }
+})();
+</script>
+
+</body>
+</html>
