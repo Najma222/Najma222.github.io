@@ -1,0 +1,82 @@
+{
+  "_help": "Fill/replace entries. tier: flagship | supporting | experiment. status: live | repo-only | in-progress | planned. Use null for missing links. Keep 4-6 lanterns total for the main garden.",
+  "owner": {
+    "name": "Najma Lanka",
+    "tagline": "CS Engineer · Full-Stack · React.js · Computer Vision & Deep Learning",
+    "nameMeaning": "Najma means star.",
+    "email": "lankanajma@gmail.com",
+    "github": "https://github.com/Najma222",
+    "linkedin": "https://www.linkedin.com/in/najma-lanka-77aa042b9",
+    "resume": null
+  },
+  "projects": [
+    {
+      "id": "vocaleye",
+      "title": "VocalEye",
+      "tagline": "AI assistant for scene analysis",
+      "description": "Describes surroundings in real time for visually impaired users. 3rd-year mini project.",
+      "tech": ["Python", "Computer Vision"],
+      "tier": "flagship",
+      "status": "repo-only",
+      "color": "gold",
+      "links": { "repo": null, "demo": null }
+    },
+    {
+      "id": "pantry-chef",
+      "title": "Pantry Chef",
+      "tagline": "AI recipe recommender with offline mode",
+      "description": "Suggests recipes from the ingredients you already have, works offline.",
+      "tech": ["TODO"],
+      "tier": "flagship",
+      "status": "repo-only",
+      "color": "gold",
+      "links": { "repo": "https://github.com/Najma222/pantry-chef", "demo": null }
+    },
+    {
+      "id": "student-management",
+      "title": "Student Management System",
+      "tagline": "Database-driven records app",
+      "description": "Web app for managing student records, built for a DBMS course project.",
+      "tech": ["TODO"],
+      "tier": "supporting",
+      "status": "repo-only",
+      "color": "cyan",
+      "links": { "repo": "https://github.com/Najma222/Student_management", "demo": null }
+    },
+    {
+      "id": "alumni-connect",
+      "title": "Alumni Connect",
+      "tagline": "Student–alumni platform for the college site",
+      "description": "Connects current students with alumni for mentorship and networking.",
+      "tech": ["TODO"],
+      "tier": "flagship",
+      "status": "in-progress",
+      "color": "cyan",
+      "links": { "repo": null, "demo": null },
+      "note": "Private repository"
+    },
+    {
+      "id": "hyperlocal",
+      "title": "Hyperlocal Marketplace",
+      "tagline": "Local bakers and small businesses, connected",
+      "description": "A platform linking neighborhood makers with nearby customers.",
+      "tech": ["TODO"],
+      "tier": "supporting",
+      "status": "in-progress",
+      "color": "cyan",
+      "links": { "repo": null, "demo": null },
+      "note": "Repo not pushed yet"
+    },
+    {
+      "id": "deepfake-detection",
+      "title": "Deepfake Detection System",
+      "tagline": "Final-year major project",
+      "description": "Detecting deepfakes across audio and image media.",
+      "tech": ["Deep Learning", "Computer Vision"],
+      "tier": "flagship",
+      "status": "planned",
+      "color": "violet",
+      "links": { "repo": null, "demo": null }
+    }
+  ]
+}
