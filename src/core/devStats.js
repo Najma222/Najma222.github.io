@@ -1,0 +1,29 @@
+// Dev-only readout (imported only when import.meta.env.DEV). Toggle with the ` key.
+import { quality } from './quality.js';
+
+export function attachDevStats(root, loop, renderer) {
+  const box = document.createElement('div');
+  box.className = 'dev-stats';
+  box.setAttribute('aria-hidden', 'true');
+  root.append(box);
+
+  let acc = 0;
+  let frames = 0;
+  loop.add((dt) => {
+    acc += dt;
+    frames++;
+    if (acc < 0.5) return; // text update twice a second, not per frame
+    const r = renderer.info.render;
+    const m = renderer.info.memory;
+    box.textContent =
+      `${quality.tier}${quality.forced ? ' (forced)' : ''} · ${Math.round(frames / acc)} fps` +
+      ` · probe ${quality.probeFps ?? '…'} · ${r.calls} draws · ${r.triangles} tris` +
+      ` · ${m.geometries} geo · ${m.textures} tex · dpr ${renderer.getPixelRatio()}`;
+    acc = 0;
+    frames = 0;
+  });
+
+  addEventListener('keydown', (e) => {
+    if (e.key === '`') box.hidden = !box.hidden;
+  });
+}

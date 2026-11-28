@@ -1,92 +1,104 @@
-// SMOKE TEST ONLY. Proves the toolchain works (Vite + three + data + fallback list).
-// Phase 1 in docs/PLAN.md replaces this with the real architecture.
-import * as THREE from 'three';
+// Entry: pick a quality tier, boot the scene, or fall back to the plain list.
 import projects from './data/projects.json';
 import './style.css';
+import { createRenderer } from './core/renderer.js';
+import { createLoop } from './core/loop.js';
+import { quality, pickInitialTier, setTier, onTierChange, refineTier } from './core/quality.js';
+import { createSky } from './world/sky.js';
+import { createWater } from './world/water.js';
+import { showListView } from './ui/listView.js';
+import { el } from './ui/dom.js';
 
 const app = document.getElementById('app');
 const ui = document.getElementById('ui');
 
-function webglOK() {
+function webglAvailable() {
   try {
     const c = document.createElement('canvas');
     return !!(c.getContext('webgl2') || c.getContext('webgl'));
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
-function el(tag, cls, text) {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text) n.textContent = text;
-  return n;
+function showFallback(notice) {
+  app.replaceChildren();
+  ui.replaceChildren();
+  showListView(ui, projects, { notice });
 }
 
-function showList() {
-  const { owner, projects: items } = projects;
-  const view = el('main', 'list-view');
-  view.append(el('h2', '', owner.name), el('p', 'sub', `${owner.tagline} — ${owner.nameMeaning}`));
-  items.forEach((p) => {
-    const a = el('article');
-    a.append(el('h3', '', p.title), el('p', '', p.description));
-    a.append(el('p', 'meta', `${p.status}${p.note ? ' · ' + p.note : ''}`));
-    if (p.links.repo) {
-      const l = el('a', '', 'GitHub repo ↗');
-      l.href = p.links.repo; l.target = '_blank'; l.rel = 'noopener';
-      a.append(l);
-    }
-    view.append(a);
-  });
-  const contact = el('p', 'contact');
-  [['Email', `mailto:${owner.email}`], ['GitHub', owner.github], ['LinkedIn', owner.linkedin]].forEach(([t, h]) => {
-    const l = el('a', '', t); l.href = h; contact.append(l);
-  });
-  view.append(contact);
-  ui.append(view);
-}
+function boot() {
+  setTier(pickInitialTier());
 
-if (!webglOK()) {
-  showList();
-} else {
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  app.append(renderer.domElement);
+  const ctx = createRenderer(app, quality.settings, { antialias: quality.tier !== 'low' });
+  ctx.camera.position.set(0, 2.6, 14);
+  ctx.camera.lookAt(0, 5, -40);
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05040d);
-  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
-  camera.position.set(0, 1.5, 6);
+  const loop = createLoop(ctx.render);
 
-  const star = new THREE.Mesh(
-    new THREE.SphereGeometry(0.4, 24, 24),
-    new THREE.MeshBasicMaterial({ color: 0xf0b429 })
-  );
-  star.name = 'player';
-  scene.add(star);
+  let world = null;
+  function buildWorld() {
+    if (world) world.dispose();
+    const sky = createSky(ctx.scene, quality.settings, ctx);
+    const water = createWater(ctx.scene, quality.settings);
+    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); });
+    world = { dispose() { off(); sky.dispose(); water.dispose(); } };
+  }
+  buildWorld();
 
-  const pts = new Float32Array(900);
-  for (let i = 0; i < pts.length; i++) pts[i] = (Math.random() - 0.5) * 60;
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xbfe9ff, size: 0.08 })));
-
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
+  onTierChange((settings) => {
+    ctx.applyQuality(settings);
+    buildWorld();
   });
 
-  const clock = new THREE.Clock();
-  renderer.setAnimationLoop(() => {
-    star.position.y = Math.sin(clock.getElapsedTime() * 1.5) * 0.2;
-    renderer.render(scene, camera);
-  });
-
+  // --- HTML overlay ---
+  const hud = el('div', 'hud');
+  const firstName = projects.owner.name.split(' ')[0].toUpperCase();
   const title = el('div', 'title');
-  title.append(el('h1', '', '✦ NAJMA'), el('p', '', 'Toolchain OK — now run Phase 1 in docs/PLAN.md'));
-  ui.append(title);
+  title.append(el('h1', '', `✦ ${firstName}`), el('p', '', projects.owner.tagline));
 
-  const skip = el('button', 'btn skip', 'Skip — view as list');
-  skip.addEventListener('click', () => { skip.remove(); showList(); });
-  ui.append(skip);
+  const skip = el('button', 'btn skip', 'Skip the game — view as list');
+  skip.type = 'button';
+  hud.append(title, skip);
+  ui.append(hud);
+
+  let list = null;
+  function openList(opts = {}) {
+    if (list) return;
+    loop.stop();
+    hud.hidden = true;
+    list = showListView(ui, projects, opts);
+  }
+  function closeList() {
+    list.close();
+    list = null;
+    hud.hidden = false;
+    loop.start();
+    skip.focus();
+  }
+  skip.addEventListener('click', () => openList({ onBack: closeList }));
+
+  ctx.canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    if (list) { list.close(); list = null; }
+    openList({ notice: 'The 3D view stopped working on this device, so here is the plain version.' });
+  });
+
+  loop.start();
+  refineTier(loop);
+
+  if (import.meta.env.DEV) {
+    import('./core/devStats.js').then((m) => m.attachDevStats(ui, loop, ctx.renderer));
+  }
+}
+
+if (!webglAvailable()) {
+  showFallback('Your browser can’t show the 3D garden, so here is the plain version.');
+} else {
+  try {
+    boot();
+  } catch (err) {
+    console.error(err);
+    showFallback('The 3D garden couldn’t start, so here is the plain version.');
+  }
 }
