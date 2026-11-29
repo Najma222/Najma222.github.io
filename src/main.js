@@ -1,5 +1,5 @@
 // Entry: pick a quality tier, boot the scene, or fall back to the plain list.
-import { Vector3 } from 'three';
+import { Color, Vector3 } from 'three';
 import projects from './data/projects.json';
 import './style.css';
 import { createRenderer } from './core/renderer.js';
@@ -16,7 +16,10 @@ import { playIntro } from './player/intro.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam } from './player/followCam.js';
 import { createLanterns } from './world/lanterns.js';
-import { openCard, openFinaleCard, isCardOpen, closeCard } from './ui/cards.js';
+import { openCard, openFinaleCard, openAboutCard, openContactCard, isCardOpen, closeCard } from './ui/cards.js';
+import { createShrine } from './world/shrine.js';
+import { createPier } from './world/pier.js';
+import { createHud } from './ui/hud.js';
 import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
@@ -76,32 +79,65 @@ function boot() {
   const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
   ctx.canvas.tabIndex = 0; // focus returns here when a card closes
   ctx.canvas.setAttribute('aria-label',
-    'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern to reopen it.');
+    'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern, the shrine or the pier to open it. The Jump to menu reaches everything directly.');
 
+  let hudUi = null;
+  let intro = null;
   let devNoCards = false;
-  function showCard(project) {
-    if (isCardOpen() || devNoCards) return;
+  // Any card pauses steering; closing it gives control back.
+  function showDialog(open) {
+    if (isCardOpen()) return;
     star.controlEnabled = false;
     movement.stop();
-    openCard(project, {
-      returnFocus: ctx.canvas,
-      onClose() { star.controlEnabled = true; },
-    });
+    hudUi?.closeMenu();
+    hudUi?.hideHint();
+    open({ returnFocus: ctx.canvas, onClose() { star.controlEnabled = true; } });
   }
-  lanterns.onIgnite((project) => {
-    // Let the ignition and spark play for a moment, then show the card.
-    setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
-  });
+  function showCard(project) {
+    if (devNoCards) return;
+    showDialog((o) => openCard(project, o));
+  }
 
+  // --- About (shrine) and Contact (pier) zones ---
+  const shrine = createShrine(ctx.scene);
+  const pier = createPier(ctx.scene, lanterns.list.map((l) => ({ x: l.x, z: l.z })));
+  const wishTarget = new Vector3();
+  const wishColor = new Color(0xf0b429);
+  const zones = [
+    { obj: shrine, open: () => showDialog((o) => openAboutCard(projects.owner, o)) },
+    {
+      obj: pier,
+      open: () => showDialog((o) => openContactCard(projects.owner, {
+        ...o,
+        // Purely visual: a wish-lantern rises from the pier lamp. No data collected.
+        onSend() {
+          wishTarget.set(pier.lampPosition.x, pier.lampPosition.y + 80, pier.lampPosition.z - 40);
+          lanterns.launchSpark(pier.lampPosition, wishTarget, wishColor);
+        },
+      })),
+    },
+  ];
+  for (const z of zones) { z.visited = false; z.inside = false; }
+  function openZone(z) { z.visited = true; z.open(); }
   const movement = createMovement({
     star, camera: ctx.camera, canvas: ctx.canvas,
     // Lit lantern: reopen its card. Unlit: glide to it (it ignites on arrival).
     interceptTap(ray) {
       const l = lanterns.pick(ray);
-      if (!l) return false;
-      if (l.lit) showCard(l.project);
-      else movement.glideTo(l.x, l.z);
-      return true;
+      if (l) {
+        if (l.lit) showCard(l.project);
+        else movement.glideTo(l.x, l.z);
+        return true;
+      }
+      // Shrine / pier: open if close, otherwise glide there and open on arrival.
+      for (const z of zones) {
+        if (!ray.intersectsSphere(z.obj.hit)) continue;
+        const d = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z);
+        if (d < z.obj.radius * 1.6) openZone(z);
+        else movement.glideTo(z.obj.position.x, z.obj.position.z, { arrive: () => openZone(z) });
+        return true;
+      }
+      return false;
     },
   });
   follow = createFollowCam(ctx.camera, star);
@@ -111,13 +147,23 @@ function boot() {
     if (e.key !== 'Enter' || isCardOpen() || !star.controlEnabled) return;
     if (e.target !== document.body && e.target !== ctx.canvas) return; // buttons keep Enter
     const l = lanterns.nearestLit(star.position.x, star.position.z);
-    if (l) { e.preventDefault(); showCard(l.project); }
+    if (l) { e.preventDefault(); showCard(l.project); return; }
+    for (const z of zones) {
+      const d = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z);
+      if (d < z.obj.radius * 1.6) { e.preventDefault(); openZone(z); return; }
+    }
   });
 
   // --- constellation: each spark becomes the next star of NAJMA ---
   const constellation = createConstellation(ctx.scene, projects.projects.length, ctx);
   let sparksLaunched = 0;
   lanterns.setSparkTarget((l, out) => constellation.targetFor(sparksLaunched++, out));
+  const total = lanterns.list.length;
+  lanterns.onIgnite((project) => {
+    hudUi?.setProgress(lanterns.litCount, total);
+    // Let the ignition and spark play for a moment, then show the card.
+    setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
+  });
   let finaleState = 'waiting'; // waiting -> pending -> playing -> done
   lanterns.onSparkArrive(() => {
     constellation.lightNext();
@@ -130,6 +176,8 @@ function boot() {
     constellation.reset();
     sparksLaunched = 0;
     finaleState = 'waiting';
+    for (const z of zones) { z.visited = false; z.inside = false; }
+    hudUi?.setProgress(0, total);
     follow.setTilt(0);
     movement.glideTo(0, 6, { instant: true });
     star.controlEnabled = true;
@@ -163,9 +211,38 @@ function boot() {
     star.update(dt, t, ctx.renderer);
     follow.update(dt);
     constellation.update(dt, t);
+    shrine.update(dt, t);
+    pier.update(dt, t);
     // The finale waits for the last project card to be closed and the lines to finish.
     if (finaleState === 'pending' && !isCardOpen() && constellation.complete) startFinale();
+
+    // Zones open by themselves on the first approach only (then: tap / Enter / menu).
+    const free = star.controlEnabled && !isCardOpen();
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i];
+      const inside = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z) < z.obj.radius;
+      if (free && inside && !z.inside && !z.visited) openZone(z);
+      z.inside = inside;
+    }
+
+    // HUD: arrow to the nearest unlit lantern; the hint goes once the star moves.
+    if (hudUi) {
+      let best = null;
+      let bestD = Infinity;
+      for (let i = 0; i < lanterns.list.length; i++) {
+        const l = lanterns.list[i];
+        if (l.lit) continue;
+        const dx = l.x - star.position.x, dz = l.z - star.position.z;
+        const d = dx * dx + dz * dz;
+        if (d < bestD) { bestD = d; best = l; }
+      }
+      hudUi.updateArrow(ctx.camera, free && best ? best.root.position : null, viewW, viewH);
+      if (movement.velocity.lengthSq() > 1) hudUi.hideHint();
+    }
   });
+  let viewW = innerWidth;
+  let viewH = innerHeight;
+  ctx.onResize((w, h) => { viewW = w; viewH = h; });
 
   onTierChange((settings) => {
     ctx.applyQuality(settings);
@@ -206,6 +283,36 @@ function boot() {
 
   hud.append(title, bright, skip);
   ui.append(hud);
+
+  // Jump to: shrine, every project (in projects.json order), pier.
+  const jumpTarget = new Vector3();
+  const destinations = [
+    { kind: 'About', label: 'Lotus Shrine', zone: zones[0] },
+    ...lanterns.list.map((l) => ({ kind: 'Project', label: l.project.title, lantern: l })),
+    { kind: 'Contact', label: 'Wishing Pier', zone: zones[1] },
+  ];
+  hudUi = createHud(hud, {
+    destinations,
+    onJump(d) {
+      intro?.skip(); // works even before the intro has finished
+      closeCard();
+      let arrive;
+      if (d.lantern) {
+        const l = d.lantern;
+        // Stop just short of the lantern, on the lake side.
+        const r = Math.hypot(l.x, l.z) || 1;
+        jumpTarget.set(l.x - (l.x / r) * 1.6, 0, l.z - (l.z / r) * 1.6);
+        arrive = () => { if (l.lit) showCard(l.project); }; // unlit ones ignite on arrival
+      } else {
+        jumpTarget.copy(d.zone.obj.position);
+        arrive = () => openZone(d.zone);
+      }
+      // Reduced motion: jump instantly (no auto-travel animation).
+      movement.glideTo(jumpTarget.x, jumpTarget.z, { instant: reducedMotion, fast: true, arrive });
+      ctx.canvas.focus({ preventScroll: true });
+    },
+  });
+  hudUi.setProgress(0, total);
 
   let list = null;
   function openList(opts = {}) {
@@ -258,11 +365,12 @@ function boot() {
 
   loop.start();
   refineTier(loop).then(() => watchFps(loop));
-  playIntro({
+  intro = playIntro({
     star, camera: ctx.camera, loop, uiRoot: ui, look,
     lookStart: new Vector3(0, 22, -40),
     onDone() {
       follow.start(look);
+      hudUi.showHint();
       // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.
       const g = import.meta.env.DEV && new URLSearchParams(location.search).get('glide');
       if (g) { const [x, z] = g.split(',').map(Number); movement.glideTo(x, z); }
@@ -272,6 +380,9 @@ function boot() {
         devNoCards = true; // straight to the constellation + finale
         lanterns.list.forEach((_, i) => lanterns.igniteIndex(i));
       } else if (ig) lanterns.igniteIndex(Number(ig));
+      // Dev-only: ?jump=N runs Jump-to destination N (0 = shrine, last = pier).
+      const jp = import.meta.env.DEV && new URLSearchParams(location.search).get('jump');
+      if (jp) hudUi.jumpTo(Number(jp));
     },
   });
 

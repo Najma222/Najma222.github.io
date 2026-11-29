@@ -31,6 +31,8 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
   const target = new Vector3();
   let hasTarget = false;
   let travelled = 0;
+  let speedCap = MAX_SPEED;   // raised for "Jump to" glides
+  let onArrive = null;        // called once when a glideTo() target is reached
   const keys = { up: false, down: false, left: false, right: false };
 
   // Keep a point inside the soft boundary.
@@ -76,6 +78,8 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
     target.set(hit.x, 0, hit.z);
     clampInside(target, 0.3);
     hasTarget = true;
+    onArrive = null;
+    speedCap = MAX_SPEED;
     return true;
   }
 
@@ -104,22 +108,26 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
   return {
     velocity: vel,
 
-    // Programmatic glide (Phase 6 "Jump to" menu). instant = teleport.
-    glideTo(x, z, { instant = false } = {}) {
+    // Programmatic glide ("Jump to" menu). instant = teleport (reduced motion);
+    // fast = a quicker cruise for long trips; arrive() runs when it gets there.
+    glideTo(x, z, { instant = false, fast = false, arrive = null } = {}) {
       target.set(x, 0, z);
       clampInside(target, 0.3);
+      onArrive = arrive;
       if (instant) {
         star.position.x = target.x;
         star.position.z = target.z;
         vel.set(0, 0, 0);
         hasTarget = false;
         star.resetTrail();
+        const cb = onArrive; onArrive = null; cb?.();
       } else {
         hasTarget = true;
+        speedCap = fast ? MAX_SPEED * 1.8 : MAX_SPEED;
       }
     },
 
-    stop() { hasTarget = false; releaseAll(); },
+    stop() { hasTarget = false; onArrive = null; speedCap = MAX_SPEED; releaseAll(); },
 
     update(dt) {
       if (!star.controlEnabled) return;
@@ -129,16 +137,20 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
       const ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
       const iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
       if (ix || iz) {
+        onArrive = null; // the player took over
+        speedCap = MAX_SPEED;
         const len = Math.hypot(ix, iz);
         desired.set((ix / len) * MAX_SPEED, 0, (iz / len) * MAX_SPEED);
       } else if (hasTarget) {
         const dx = target.x - p.x, dz = target.z - p.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.15 && activePointer === null) {
+        if (d < 0.25 && activePointer === null) {
           hasTarget = false;
           desired.set(0, 0, 0);
+          speedCap = MAX_SPEED;
+          const cb = onArrive; onArrive = null; cb?.();
         } else {
-          const sp = Math.min(MAX_SPEED, d * ARRIVE_GAIN);
+          const sp = Math.min(speedCap, d * ARRIVE_GAIN);
           desired.set((dx / d) * sp, 0, (dz / d) * sp);
         }
       } else {

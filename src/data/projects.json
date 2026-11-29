@@ -4,6 +4,10 @@
     "name": "Najma Lanka",
     "tagline": "CS Engineer · Full-Stack · React.js · Computer Vision & Deep Learning",
     "nameMeaning": "Najma means star.",
+    "bio": [
+      "TODO: 2-3 sentences about you: what you build, what you are studying, what you enjoy.",
+      "TODO: what kind of role or project you are looking for next."
+    ],
     "email": "lankanajma@gmail.com",
     "github": "https://github.com/Najma222",
     "linkedin": "https://www.linkedin.com/in/najma-lanka-77aa042b9",

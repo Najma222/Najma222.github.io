@@ -69,6 +69,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .list-view h2{ font-family:'Space Grotesk',sans-serif; font-weight:500; color:var(--white);
   font-size:20px; margin:32px 0 12px; }
 .list-view .sub{ color:var(--white); font-size:15px; margin-top:6px; }
+.list-view .bio{ color:var(--muted-on-glass); font-size:15px; line-height:1.55; margin-top:12px; max-width:60ch; }
 .list-view .meaning{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--cyan); margin-top:6px; }
 .list-view ul{ list-style:none; }
 .list-view .projects > li{ margin-bottom:14px; }
@@ -101,7 +102,8 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 
 /* Focusable canvas (focus returns here after a card closes). */
 #app canvas:focus{ outline:none; }
-#app canvas:focus-visible{ outline:2px solid var(--gold); outline-offset:-4px; }
+/* Subtle: focus lands here after every card closes; keyboard users still see where it is. */
+#app canvas:focus-visible{ outline:1px solid rgba(240,180,41,.4); outline-offset:-3px; }
 
 /* Project card (glass modal). */
 .card-backdrop{ position:fixed; inset:0; height:100dvh; display:flex; align-items:center; justify-content:center;
@@ -144,3 +146,33 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .finale h2{ color:var(--gold); font-size:clamp(24px,7vw,32px); }
 .finale-actions{ display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
 .finale-actions .btn{ text-decoration:none; flex:1 1 auto; }
+
+/* --- HUD (Phase 6) --- */
+.progress{ position:fixed; top:calc(64px + var(--safe-t)); left:calc(12px + var(--safe-l));
+  padding:6px 12px; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--white); }
+.edge-arrow{ position:fixed; left:0; top:0; width:40px; height:40px; margin:-20px 0 0 -20px;
+  display:flex; align-items:center; justify-content:center; pointer-events:none;
+  color:var(--gold); font-size:22px; text-shadow:0 0 10px rgba(240,180,41,.8);
+  transition:opacity .3s ease; }
+#ui > .edge-arrow{ pointer-events:none; }
+.edge-arrow[hidden]{ display:none; }
+.hint{ position:fixed; left:50%; bottom:calc(96px + var(--safe-b)); transform:translateX(-50%);
+  padding:10px 16px; font-size:14px; color:var(--white); white-space:nowrap; max-width:calc(100vw - 24px);
+  transition:opacity .6s ease; }
+.hint.fade{ opacity:0; }
+.hint[hidden]{ display:none; }
+.jump{ position:fixed; right:calc(12px + var(--safe-r)); bottom:calc(12px + var(--safe-b));
+  display:flex; flex-direction:column; align-items:flex-end; gap:8px; }
+.jump-toggle{ min-height:48px; padding:10px 16px; font-size:13px; }
+.jump-menu{ list-style:none; padding:6px; max-height:min(60dvh, 420px); overflow:auto; width:min(280px, calc(100vw - 24px)); }
+.jump-menu[hidden]{ display:none; }
+.jump-item{ width:100%; min-height:44px; display:flex; flex-direction:column; align-items:flex-start; gap:2px;
+  padding:8px 10px; background:none; border:0; border-radius:6px; color:var(--white); cursor:pointer; text-align:left;
+  font-family:'Inter',sans-serif; font-size:14px; }
+.jump-item:hover, .jump-item:focus-visible{ background:rgba(79,216,232,.14); outline:2px solid var(--gold); outline-offset:-2px; }
+.jump-kind{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--cyan); }
+/* Leave room for the Jump button next to the title card. */
+.title{ max-width:calc(100vw - 150px - var(--safe-l) - var(--safe-r)); }
+@media (max-width:420px){
+  .title p{ display:none; }  /* phones: name only; the tagline is in the About card */
+}

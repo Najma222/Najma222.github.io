@@ -58,6 +58,8 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
   title.tabIndex = -1;
   inner.append(title, el('p', 'sub', owner.tagline));
   if (owner.nameMeaning) inner.append(el('p', 'meaning', owner.nameMeaning));
+  const bio = Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : [];
+  for (const para of bio) inner.append(el('p', 'bio', para));
 
   const projSec = el('section');
   projSec.setAttribute('aria-labelledby', 'projects-title');

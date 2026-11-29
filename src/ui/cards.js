@@ -151,3 +151,69 @@ export function openFinaleCard(owner, { onReplay, onClose, returnFocus } = {}) {
     },
   });
 }
+
+function contactLinks(owner, { emailAsButton = false, onSend } = {}) {
+  const row = el('div', 'finale-actions');
+  const btnLink = (text, href, external = true) => {
+    const a = link(text, href, { external });
+    a.classList.add('btn');
+    return a;
+  };
+  if (owner.email) {
+    const mail = btnLink(emailAsButton ? 'Send me an email' : 'Email', `mailto:${owner.email}`, false);
+    if (onSend) mail.addEventListener('click', onSend);
+    row.append(mail);
+  }
+  if (owner.github) row.append(btnLink('GitHub', owner.github));
+  if (owner.linkedin) row.append(btnLink('LinkedIn', owner.linkedin));
+  if (owner.resume) row.append(btnLink('Résumé', owner.resume));
+  return row;
+}
+
+// Lotus Shrine: About. Text comes from owner.bio in projects.json.
+export function openAboutCard(owner, { onClose, returnFocus } = {}) {
+  return openDialog({
+    id: 'about-title',
+    className: 'glass-cyan',
+    labelText: 'About',
+    onClose,
+    returnFocus,
+    build(card, head) {
+      head.prepend(el('p', 'badge badge-in-progress', 'Lotus Shrine · About'));
+      const title = el('h2', '', owner.name);
+      title.id = 'about-title';
+      title.tabIndex = -1;
+      const body = el('div', 'card-body');
+      if (owner.tagline) body.append(el('p', 'tagline', owner.tagline));
+      const bio = Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : [];
+      for (const para of bio) body.append(el('p', 'desc', para));
+      if (owner.nameMeaning) body.append(el('p', 'note', owner.nameMeaning));
+      body.append(contactLinks(owner));
+      card.append(title, body);
+      return title;
+    },
+  });
+}
+
+// Wishing Pier: Contact. `onSend` fires when the email link is used (visual only).
+export function openContactCard(owner, { onSend, onClose, returnFocus } = {}) {
+  return openDialog({
+    id: 'contact-title',
+    className: 'glass-gold',
+    labelText: 'Contact',
+    onClose,
+    returnFocus,
+    build(card, head) {
+      head.prepend(el('p', 'badge badge-live', 'Wishing Pier · Contact'));
+      const title = el('h2', '', 'Make a wish — say hello');
+      title.id = 'contact-title';
+      title.tabIndex = -1;
+      const body = el('div', 'card-body');
+      body.append(el('p', 'tagline', 'Open to roles and collaborations. The quickest way to reach me is email.'));
+      if (owner.email) body.append(el('p', 'note', owner.email));
+      body.append(contactLinks(owner, { emailAsButton: true, onSend }));
+      card.append(title, body);
+      return title;
+    },
+  });
+}
