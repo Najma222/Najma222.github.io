@@ -420,6 +420,9 @@ function boot() {
     },
   });
 
+  // Dev-only: ?clean hides the overlay (used to render the social preview image).
+  if (import.meta.env.DEV && new URLSearchParams(location.search).has('clean')) ui.style.display = 'none';
+
   if (import.meta.env.DEV) {
     import('./core/devStats.js').then((m) => m.attachDevStats(ui, loop, ctx.renderer, ctx));
   }

@@ -110,5 +110,20 @@ src/
 
 ## Deploy (GitHub Pages)
 
-Push to `main`. In GitHub: **Settings → Pages → Source: GitHub Actions**.
-The workflow in `.github/workflows/deploy.yml` builds and publishes `dist/`.
+This repo is `Najma222/Najma222.github.io`, so the site lives at
+**https://najma222.github.io/**.
+
+1. One-time: on GitHub open the repo → **Settings** → **Pages** → under
+   *Build and deployment*, set **Source** to **GitHub Actions**.
+2. Push to `main` (PowerShell): `git push`
+3. Watch it build: repo → **Actions** tab → "Deploy to GitHub Pages". When it is
+   green (about 1–2 minutes), the site is live.
+
+How it works: `.github/workflows/deploy.yml` runs `npm ci` and `npm run build`
+on Node 24, sets `VITE_BASE` (`/` for a `<user>.github.io` repo, `/<repo>/` for
+any other repo name), and publishes `dist/`. `vite.config.js` reads `VITE_BASE`,
+so the same code works locally and on Pages.
+
+Link previews (WhatsApp, LinkedIn, Slack) use `public/og-image.jpg` and the
+`og:` / `twitter:` tags in `index.html`. If you ever move the site to another
+URL, update the absolute URLs there.
