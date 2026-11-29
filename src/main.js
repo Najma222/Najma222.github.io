@@ -81,7 +81,9 @@ function boot() {
   const star = createStar(ctx.scene, quality.settings);
   // --- lanterns + project cards ---
   const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
-  ctx.canvas.tabIndex = 0; // focus returns here when a card closes
+  // Focus returns here when a card closes; not a Tab stop (steering keys work
+  // anywhere), so the first Tab lands on "Skip the game".
+  ctx.canvas.tabIndex = -1;
   ctx.canvas.setAttribute('aria-label',
     'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern, the shrine or the pier to open it. The Jump to menu reaches everything directly.');
 
@@ -313,7 +315,7 @@ function boot() {
   const vignette = el('div', 'vignette');
   vignette.setAttribute('aria-hidden', 'true');
   ui.prepend(vignette);
-  hud.append(title, topLeft, skip);
+  hud.append(skip, topLeft, title); // DOM order = Tab order: Skip first
   ui.append(hud);
 
   // Jump to: shrine, every project (in projects.json order), pier.

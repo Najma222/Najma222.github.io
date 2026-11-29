@@ -89,7 +89,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .list-view a:focus-visible{ outline:2px solid var(--gold); outline-offset:3px; border-radius:2px; }
 .list-view .contact ul{ display:flex; flex-wrap:wrap; gap:10px 24px; }
 
-.dev-stats{ position:fixed; right:calc(10px + var(--safe-r)); bottom:calc(10px + var(--safe-b)); pointer-events:none;
+.dev-stats{ position:fixed; right:calc(10px + var(--safe-r)); bottom:calc(72px + var(--safe-b)); pointer-events:none;
   font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--cyan);
   background:rgba(5,4,13,.8); padding:4px 8px; border-radius:3px; max-width:60vw; }
 #ui > .dev-stats{ pointer-events:none; }
