@@ -103,7 +103,7 @@ export function createHud(root, { destinations, onJump }) {
         proj.copy(target).project(camera);
         const behind = proj.z > 1;
         let x = proj.x, y = proj.y;
-        if (behind) { x = -x; y = -Math.abs(y) - 1; } // behind you: point down/back
+        if (behind) { x = -x * 0.6; y = -1.6; } // behind you: bottom edge, pointing down/back
         const off = behind || Math.abs(x) > 0.92 || Math.abs(y) > 0.88;
         if (off) {
           show = true;

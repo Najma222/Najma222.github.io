@@ -20,6 +20,9 @@ import { openCard, openFinaleCard, openAboutCard, openContactCard, isCardOpen, c
 import { createShrine } from './world/shrine.js';
 import { createPier } from './world/pier.js';
 import { createHud } from './ui/hud.js';
+import { createChimes } from './audio/chimes.js';
+import { createFireflies } from './world/fireflies.js';
+import { spawnRipple } from './world/water.js';
 import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
@@ -68,8 +71,9 @@ function boot() {
     const sky = createSky(ctx.scene, quality.settings, ctx);
     const water = createWater(ctx.scene, quality.settings);
     const shore = createShore(ctx.scene, quality.settings);
-    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); });
-    world = { dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); } };
+    const fireflies = createFireflies(ctx.scene, quality.settings, ctx.renderer);
+    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); });
+    world = { dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); } };
   }
   buildWorld();
 
@@ -159,8 +163,12 @@ function boot() {
   let sparksLaunched = 0;
   lanterns.setSparkTarget((l, out) => constellation.targetFor(sparksLaunched++, out));
   const total = lanterns.list.length;
-  lanterns.onIgnite((project) => {
+  const chimes = createChimes(); // silent until the user turns sound on
+  lanterns.onIgnite((project, l) => {
     hudUi?.setProgress(lanterns.litCount, total);
+    chimes.chime(lanterns.list.indexOf(l));
+    spawnRipple(l.x, l.z, 1);
+    star.pulse(0.5);
     // Let the ignition and spark play for a moment, then show the card.
     setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
   });
@@ -190,6 +198,7 @@ function boot() {
     movement.stop();
     follow.setTilt(1);
     constellation.setFinale(true);
+    chimes.arpeggio();
     setTimeout(() => {
       openFinaleCard(projects.owner, {
         returnFocus: ctx.canvas,
@@ -281,7 +290,30 @@ function boot() {
   bright.addEventListener('click', cycleBrightness);
   onBrightnessChange((b) => { applyBrightness(b); renderBrightness(b); });
 
-  hud.append(title, bright, skip);
+  // Sound: off by default, one toggle, remembered only for this visit.
+  const sound = el('button', 'btn sound');
+  sound.type = 'button';
+  const note = el('span', 'icon', '♪');
+  note.setAttribute('aria-hidden', 'true');
+  const soundValue = el('span', 'label-long');
+  sound.append(note, soundValue);
+  function renderSound() {
+    soundValue.textContent = chimes.enabled ? 'Sound on' : 'Sound off';
+    sound.setAttribute('aria-pressed', String(chimes.enabled));
+    sound.setAttribute('aria-label', 'Sound');
+  }
+  renderSound();
+  sound.addEventListener('click', async () => {
+    await chimes.setEnabled(!chimes.enabled); // creates/unlocks audio inside the tap (iOS)
+    renderSound();
+  });
+
+  const topLeft = el('div', 'top-left');
+  topLeft.append(bright, sound);
+  const vignette = el('div', 'vignette');
+  vignette.setAttribute('aria-hidden', 'true');
+  ui.prepend(vignette);
+  hud.append(title, topLeft, skip);
   ui.append(hud);
 
   // Jump to: shrine, every project (in projects.json order), pier.

@@ -38,7 +38,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .btn .icon{ font-size:15px; line-height:1; }
 
 .skip{ position:fixed; top:calc(12px + var(--safe-t)); right:calc(12px + var(--safe-r)); }
-.brightness{ position:fixed; top:calc(12px + var(--safe-t)); left:calc(12px + var(--safe-l)); }
+.top-left{ position:fixed; top:calc(12px + var(--safe-t)); left:calc(12px + var(--safe-l)); display:flex; gap:8px; }
 .title{ position:fixed; left:calc(12px + var(--safe-l)); bottom:calc(12px + var(--safe-b));
   padding:10px 14px; font-family:'Space Grotesk',sans-serif; max-width:calc(100vw - 24px - var(--safe-l) - var(--safe-r)); }
 .title h1{ font-size:clamp(18px,4vw,26px); font-weight:500; letter-spacing:.12em; color:var(--gold); }
@@ -47,8 +47,9 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 
 /* Narrow phones: keep the two top buttons from colliding. */
 @media (max-width:420px){
-  .skip{ max-width:calc(100vw - 150px - var(--safe-l) - var(--safe-r)); text-align:center; }
-  .brightness .label-long{ display:none; }
+  .skip{ max-width:calc(100vw - 186px - var(--safe-l) - var(--safe-r)); text-align:center; }
+  .brightness .label-long, .sound .label-long{ display:none; }
+  .sound[aria-pressed="true"]{ color:var(--gold); border-color:var(--gold); }
 }
 
 .context-cover{ position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
@@ -176,3 +177,9 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 @media (max-width:420px){
   .title p{ display:none; }  /* phones: name only; the tagline is in the About card */
 }
+
+/* Very light edge vignette: frames the scene without darkening it. */
+.vignette{ position:fixed; inset:0; pointer-events:none;
+  background:radial-gradient(ellipse at 50% 45%, transparent 62%, rgba(10,12,40,.22) 100%); }
+#ui > .vignette{ pointer-events:none; }
+.sound[aria-pressed="true"] .icon{ color:var(--gold); }
