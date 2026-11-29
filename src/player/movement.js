@@ -9,13 +9,13 @@ import { Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { shoreRadius } from '../world/shore.js';
 import { spawnRipple } from '../world/water.js';
 
-const MAX_SPEED = 7;          // units / second
-const ACCEL = 3.2;            // easing rates (1/s): higher = snappier
-const DECEL = 2.2;
-const ARRIVE_GAIN = 1.6;      // slows down when closing on a target
+const MAX_SPEED = 9.5;        // units / second
+const ACCEL = 6.5;            // easing rates (1/s): higher = snappier
+const DECEL = 3.6;
+const ARRIVE_GAIN = 3.2;      // slows down only in the last few units
 const EDGE_MARGIN = 2.2;      // stay this far inside the shoreline
 const EDGE_ZONE = 3.5;        // push-back ramps up over this distance
-const RIPPLE_SPACING = 1.3;   // units travelled between ripples
+const RIPPLE_SPACING = 1.6;   // units travelled between ripples
 const MIN_RIPPLE_SPEED = 0.8;
 
 const KEYMAP = {

@@ -10,8 +10,8 @@ const BEHIND = 8;
 const ABOVE = 2.05;
 const LOOK_AHEAD = 46;
 const LOOK_UP = 4.45;
-const POS_RATE = 2.6;   // 1/s
-const LOOK_RATE = 3.5;
+const POS_RATE = 4.5;   // 1/s
+const LOOK_RATE = 6;
 
 export function createFollowCam(camera, star) {
   const want = new Vector3();
