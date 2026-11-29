@@ -15,6 +15,9 @@ import { createStar } from './player/star.js';
 import { playIntro } from './player/intro.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam } from './player/followCam.js';
+import { createLanterns } from './world/lanterns.js';
+import { openCard, isCardOpen } from './ui/cards.js';
+import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
 
@@ -68,11 +71,51 @@ function boot() {
 
   // The star outlives tier changes (its state matters); it only resizes its trail.
   const star = createStar(ctx.scene, quality.settings);
-  const movement = createMovement({ star, camera: ctx.camera, canvas: ctx.canvas });
+  // --- lanterns + project cards ---
+  const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
+  ctx.canvas.tabIndex = 0; // focus returns here when a card closes
+  ctx.canvas.setAttribute('aria-label',
+    'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern to reopen it.');
+
+  function showCard(project) {
+    if (isCardOpen()) return;
+    star.controlEnabled = false;
+    movement.stop();
+    openCard(project, {
+      returnFocus: ctx.canvas,
+      onClose() { star.controlEnabled = true; },
+    });
+  }
+  lanterns.onIgnite((project) => {
+    // Let the ignition and spark play for a moment, then show the card.
+    setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
+  });
+
+  const movement = createMovement({
+    star, camera: ctx.camera, canvas: ctx.canvas,
+    // Lit lantern: reopen its card. Unlit: glide to it (it ignites on arrival).
+    interceptTap(ray) {
+      const l = lanterns.pick(ray);
+      if (!l) return false;
+      if (l.lit) showCard(l.project);
+      else movement.glideTo(l.x, l.z);
+      return true;
+    },
+  });
   follow = createFollowCam(ctx.camera, star);
-  // Order matters: move, then draw the star (trail), then the camera follows.
+
+  // Enter near a lit lantern reopens it (never automatically: no nagging).
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || isCardOpen() || !star.controlEnabled) return;
+    if (e.target !== document.body && e.target !== ctx.canvas) return; // buttons keep Enter
+    const l = lanterns.nearestLit(star.position.x, star.position.z);
+    if (l) { e.preventDefault(); showCard(l.project); }
+  });
+
+  // Order matters: move, ignite, draw the star (trail), then the camera follows.
   loop.add((dt, t) => {
     movement.update(dt);
+    lanterns.update(dt, t, star, ctx.renderer);
     star.update(dt, t, ctx.renderer);
     follow.update(dt);
   });
@@ -176,6 +219,9 @@ function boot() {
       // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.
       const g = import.meta.env.DEV && new URLSearchParams(location.search).get('glide');
       if (g) { const [x, z] = g.split(',').map(Number); movement.glideTo(x, z); }
+      // Dev-only: ?ignite=0 lights lantern 0 straight away (tests cards / sparks).
+      const ig = import.meta.env.DEV && new URLSearchParams(location.search).get('ignite');
+      if (ig) lanterns.igniteIndex(Number(ig));
     },
   });
 

@@ -31,6 +31,14 @@ export function spawnRipple(x, z, strength = 1) {
   nextRipple = (nextRipple + 1) % RIPPLE_SLOTS;
 }
 
+// Lantern light on the lake (pools + reflections), written by world/lanterns.js.
+// xyz = lantern position, w = strength (0 = slot unused).
+export const MAX_LANTERN_LIGHTS = 8;
+export const lanternLights = {
+  uLanternPos: { value: Array.from({ length: MAX_LANTERN_LIGHTS }, () => new Vector4(0, 0, 0, 0)) },
+  uLanternCol: { value: Array.from({ length: MAX_LANTERN_LIGHTS }, () => new Color(0, 0, 0)) },
+};
+
 const VERT = /* glsl */ `
 varying vec3 vWorld;
 void main() {
@@ -50,8 +58,24 @@ uniform vec3 uLightPos;
 uniform vec3 uLightColor;
 uniform float uLightStrength;
 uniform vec4 uRipples[${MAX_RIPPLES}];
+uniform vec4 uLanternPos[${MAX_LANTERN_LIGHTS}];
+uniform vec3 uLanternCol[${MAX_LANTERN_LIGHTS}];
 uniform float uClock;
 varying vec3 vWorld;
+
+// Lantern pools of light + their reflections (a vertical streak toward the viewer).
+vec3 lanternGlow(vec3 n, vec3 v) {
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < ${MAX_LANTERN_LIGHTS}; i++) {
+    vec4 L = uLanternPos[i];
+    if (L.w <= 0.0) continue;
+    vec3 d = L.xyz - vWorld;
+    float d2 = dot(d, d);
+    float s = pow(max(dot(reflect(v, n), normalize(d)), 0.0), 40.0);
+    c += uLanternCol[i] * L.w * (0.1 / (1.0 + d2 * 0.06) + s * 0.45 / (1.0 + d2 * 0.008));
+  }
+  return c;
+}
 
 // Sum of live ripples at p: xy = slope (tilts the normal), z = crest brightness.
 vec3 ripples(vec2 p) {
@@ -145,6 +169,7 @@ void main() {
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(p, dist));
   col += starLight(n, v);
+  col += lanternGlow(n, v);
   col += vec3(0.55, 0.75, 0.95) * (rip.z * 0.2);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
@@ -165,6 +190,7 @@ void main() {
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(vWorld.xz, dist));
   col += starLight(vec3(0.0, 1.0, 0.0), v);
+  col += lanternGlow(vec3(0.0, 1.0, 0.0), v);
   col += vec3(0.55, 0.75, 0.95) * (ripples(vWorld.xz).z * 0.32); // crests only, no normals
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
@@ -181,6 +207,7 @@ export function createWater(scene, settings) {
     ...skyUniforms,
     ...lakeLight,
     ...rippleUniforms,
+    ...lanternLights,
     uTime: { value: 0 },
     uNear: { value: new Color(0x1b5a8a) },
     uFar: { value: new Color(0x3b86c4) },

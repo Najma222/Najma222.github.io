@@ -98,3 +98,44 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .intro-veil.fading{ opacity:0; }
 .intro-veil.gone{ opacity:0; transition-duration:.25s; transition-delay:0s; }
 #ui > .intro-veil{ pointer-events:none; }
+
+/* Focusable canvas (focus returns here after a card closes). */
+#app canvas:focus{ outline:none; }
+#app canvas:focus-visible{ outline:2px solid var(--gold); outline-offset:-4px; }
+
+/* Project card (glass modal). */
+.card-backdrop{ position:fixed; inset:0; height:100dvh; display:flex; align-items:center; justify-content:center;
+  padding:calc(12px + var(--safe-t)) calc(12px + var(--safe-r)) calc(12px + var(--safe-b)) calc(12px + var(--safe-l));
+  background:rgba(5,4,13,.28); opacity:0; transition:opacity .25s ease; }
+.card-backdrop.show{ opacity:1; }
+.card{ position:relative; width:min(440px,100%); max-height:100%; display:flex; flex-direction:column;
+  padding:16px 18px 18px; border-radius:12px; box-shadow:0 10px 40px rgba(0,0,0,.45);
+  transform:translateY(8px); transition:transform .25s ease; }
+.card-backdrop.show .card{ transform:none; }
+.glass-gold{ border-color:rgba(240,180,41,.55); }
+.glass-cyan{ border-color:rgba(79,216,232,.55); }
+.glass-violet{ border-color:rgba(183,156,240,.6); }
+.card-head{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.card h2{ font-family:'Space Grotesk',sans-serif; font-weight:500; font-size:clamp(20px,5.5vw,26px);
+  color:var(--white); margin:6px 0 8px; outline:none; line-height:1.2; }
+.card-body{ overflow:auto; overscroll-behavior:contain; min-height:0; }
+.card .tagline{ color:var(--white); font-size:15px; line-height:1.45; }
+.card .desc{ color:var(--muted-on-glass); font-size:14px; line-height:1.55; margin-top:8px; }
+.card .note{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--cyan); margin-top:12px; }
+.card .chips{ list-style:none; display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.card .chips li{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--white);
+  padding:4px 9px; border:1px solid rgba(240,180,41,.45); border-radius:999px; }
+.card-links{ display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:10px; }
+.card-links a{ color:var(--cyan); min-height:44px; display:inline-flex; align-items:center;
+  font-size:14px; text-underline-offset:3px; }
+.card-links a:hover{ color:var(--gold); }
+.card-links a:focus-visible{ outline:2px solid var(--gold); outline-offset:2px; border-radius:2px; }
+.card-close{ padding:0; width:44px; height:44px; font-size:16px; }
+.badge{ font-family:'JetBrains Mono',monospace; font-size:11px; letter-spacing:.08em; text-transform:uppercase;
+  padding:4px 10px; border-radius:999px; border:1px solid currentColor; }
+.badge-live, .badge-repo-only{ color:var(--gold); }
+.badge-in-progress{ color:var(--cyan); }
+.badge-planned{ color:#c9b6ff; }
+@media (prefers-reduced-motion: reduce){
+  .card-backdrop, .card{ transition:none; }
+}

@@ -25,7 +25,7 @@ const KEYMAP = {
 
 const isTyping = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-export function createMovement({ star, camera, canvas }) {
+export function createMovement({ star, camera, canvas, interceptTap = null }) {
   const vel = new Vector3();
   const desired = new Vector3();
   const target = new Vector3();
@@ -64,10 +64,14 @@ export function createMovement({ star, camera, canvas }) {
   const hit = new Vector3();
   let activePointer = null;
 
-  function aim(e) {
+  function setRay(e) {
     const rect = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
+  }
+
+  function aim(e) {
+    setRay(e);
     if (!raycaster.ray.intersectPlane(water, hit)) return false; // sky: ignore
     target.set(hit.x, 0, hit.z);
     clampInside(target, 0.3);
@@ -77,6 +81,9 @@ export function createMovement({ star, camera, canvas }) {
 
   function onDown(e) {
     if (!star.controlEnabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    // Taps on scene objects (lanterns) are handled by their owner instead.
+    setRay(e);
+    if (interceptTap?.(raycaster.ray)) return;
     activePointer = e.pointerId;
     canvas.setPointerCapture?.(e.pointerId);
     if (aim(e)) spawnRipple(target.x, target.z, 0.5); // shows where you tapped

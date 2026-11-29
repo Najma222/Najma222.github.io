@@ -3,12 +3,13 @@
 // (water.js) + a pooled particle trail. Movement arrives in Phase 3; for now
 // other code drives `star.position` (the intro does, in player/intro.js).
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color,
   DynamicDrawUsage, Group, Mesh, MeshBasicMaterial, PointLight, Points,
   ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { lakeLight } from '../world/water.js';
+import { makeGlowTexture } from '../world/glow.js';
 
 export const HOVER_HEIGHT = 0.55;
 
@@ -25,20 +26,6 @@ const CORE_COLOR = new Color(4.2, 4.0, 3.4);
 const HALO_COLOR = new Color(0.45, 0.85, 1.0);
 const LIGHT_COLOR = 0x9fefff;
 
-function haloTexture() {
-  const s = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = s;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-  grad.addColorStop(0, 'rgba(255,255,255,1)');
-  grad.addColorStop(0.12, 'rgba(255,255,255,0.55)');
-  grad.addColorStop(0.4, 'rgba(255,255,255,0.12)');
-  grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, s, s);
-  return new CanvasTexture(c);
-}
 
 const TRAIL_VERT = /* glsl */ `
 attribute float aLife;
@@ -77,7 +64,7 @@ export function createStar(scene, settings) {
   const core = new Mesh(coreGeo, coreMat);
   core.name = 'player';
 
-  const haloTex = haloTexture();
+  const haloTex = makeGlowTexture();
   const haloMat = new SpriteMaterial({
     map: haloTex, color: HALO_COLOR, blending: AdditiveBlending,
     depthWrite: false, transparent: true,
