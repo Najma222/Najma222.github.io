@@ -2,7 +2,9 @@ import { CircleGeometry, Color, Mesh, ShaderMaterial } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { SKY_GLSL, skyUniforms } from './sky.js';
 
-export const WATER_RADIUS = 190;
+// The playable lake. world/shore.js draws its edge; Phase 3's boundary uses it too.
+export const LAKE_RADIUS = 42;
+const WATER_RADIUS = LAKE_RADIUS + 6; // runs a little under the shore
 
 const VERT = /* glsl */ `
 varying vec3 vWorld;
@@ -13,13 +15,47 @@ void main() {
 }
 `;
 
-// High / medium: analytic wave normals + fresnel reflection of the sky gradient.
-const FRAG_SHADER = /* glsl */ `
+// Shared by both tiers: base colour, moon path, horizon haze.
+const COMMON_GLSL = /* glsl */ `
 ${SKY_GLSL}
 uniform float uTime;
-uniform vec3 uDeep;
+uniform vec3 uNear;
+uniform vec3 uFar;
 varying vec3 vWorld;
 
+// Lighter-blue lake: #1b5a8a near the camera brightening to #3b86c4 far away.
+vec3 waterBase(float dist) {
+  return (mix(uNear, uFar, smoothstep(2.0, 50.0, dist)) + uLift * uGlow * 0.25) * uGain;
+}
+
+// Cheap travelling glints, in world space so they stay put on the water.
+float glints(vec2 p, float dist) {
+  float a = sin(dot(p, vec2(2.7, 1.3)) + uTime * 1.3);
+  float b = sin(dot(p, vec2(-1.9, 3.6)) - uTime * 0.9);
+  float s = pow(max(a * b, 0.0), 3.0);
+  return mix(s, 0.35, smoothstep(15.0, 45.0, dist)); // calm (no aliasing) far away
+}
+
+// Moonlight path: a vertical lane on the water under the moon, widening
+// toward the viewer, made of glints.
+vec3 moonPath(vec3 v, float sparkle) {
+  vec2 vh = normalize(v.xz);
+  vec2 mh = normalize(uMoonDir.xz);
+  float side = vh.x * mh.y - vh.y * mh.x;           // sin(angle off the moon's bearing)
+  float width = 0.035 + 0.3 * clamp(-v.y, 0.0, 1.0);
+  float lane = exp(-(side * side) / (width * width)) * step(0.0, dot(vh, mh));
+  return uMoonColor * lane * (0.08 + 0.75 * sparkle);
+}
+
+vec3 haze(vec3 col, float dist) {
+  // "Fog": the far water melts into the horizon glow.
+  return mix(col, uGlow * uGain, smoothstep(30.0, 75.0, dist) * 0.45);
+}
+`;
+
+// High / medium: analytic wave normals + fresnel reflection of the sky and moon.
+const FRAG_SHADER = /* glsl */ `
+${COMMON_GLSL}
 vec2 wave(vec2 p, vec2 d, float k, float s, float a) {
   float ph = dot(d, p) * k + uTime * s;
   return d * (a * k * cos(ph)); // gradient of a * sin(ph)
@@ -37,32 +73,35 @@ void main() {
   g += wave(p, vec2(0.302, -0.953), 3.1, 1.6, 0.007)
      + wave(p, vec2(-0.976, -0.217), 5.3, 2.3, 0.004);
   #endif
-  g *= 1.0 - smoothstep(25.0, 110.0, dist); // calm far water: no shimmer/aliasing
+  g *= 1.0 - smoothstep(20.0, 60.0, dist);
 
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 r = reflect(v, n);
   r.y = abs(r.y);
   float cosT = clamp(dot(-v, n), 0.0, 1.0);
-  float fres = 0.02 + 0.98 * pow(1.0 - cosT, 5.0);
+  float fres = 0.04 + 0.96 * pow(1.0 - cosT, 5.0);
 
-  vec3 col = mix(uDeep, skyColor(r), fres);
-  col = mix(col, uHorizon, smoothstep(70.0, 185.0, dist));
-  gl_FragColor = vec4(col, 1.0);
+  vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
+  col += moonPath(v, glints(p, dist));
+  gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-// Low: a plain distance gradient. Star reflections come from sky.js's mirrored points.
+// Low: flat mirror (sky gradient + mirrored moon) over the gradient base, plus the
+// same moon path. Mirrored star points come from sky.js. No Reflector.
 const FRAG_SIMPLE = /* glsl */ `
-${SKY_GLSL}
-uniform vec3 uDeep;
-varying vec3 vWorld;
+${COMMON_GLSL}
 void main() {
-  float dist = length(vWorld.xz - cameraPosition.xz);
-  vec3 col = mix(uDeep, uHorizon, smoothstep(4.0, 160.0, dist));
-  col += uNebula * 0.12 * smoothstep(40.0, 160.0, dist);
-  gl_FragColor = vec4(col, 1.0);
+  vec3 toFrag = vWorld - cameraPosition;
+  float dist = length(toFrag.xz);
+  vec3 v = normalize(toFrag);
+  vec3 r = vec3(v.x, -v.y, v.z);
+  float fres = 0.04 + 0.96 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
+  vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
+  col += moonPath(v, glints(vWorld.xz, dist));
+  gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -76,7 +115,8 @@ export function createWater(scene, settings) {
   const uniforms = {
     ...skyUniforms,
     uTime: { value: 0 },
-    uDeep: { value: new Color(0x070614) },
+    uNear: { value: new Color(0x1b5a8a) },
+    uFar: { value: new Color(0x3b86c4) },
   };
 
   const mat = new ShaderMaterial({
@@ -87,11 +127,11 @@ export function createWater(scene, settings) {
   });
 
   const mesh = new Mesh(geo, mat);
-  mesh.name = 'water';
+  mesh.name = 'lake';
   mesh.renderOrder = -8;
   scene.add(mesh);
 
-  const speed = reducedMotion ? 0.5 : 1;
+  const speed = reducedMotion ? 0.4 : 1;
 
   return {
     mesh,

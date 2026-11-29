@@ -95,3 +95,32 @@ export async function refineTier(loop) {
     setTier(ORDER[ORDER.indexOf(quality.tier) + 1]);
   }
 }
+
+// Runtime guard (CLAUDE.md): if fps stays under `floor` for `seconds` consecutive
+// seconds, drop one tier. Never upgrades. Measures real time; a long gap
+// (hidden tab, list view open) restarts the count.
+export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2 } = {}) {
+  let start = 0;
+  let prev = 0;
+  let frames = 0;
+  let low = 0;
+  let grace = graceSeconds;
+  return loop.add(() => {
+    const now = performance.now();
+    if (!prev || now - prev > 250) { start = now; frames = 0; low = 0; }
+    prev = now;
+    frames++;
+    if (now - start < 1000) return;
+    const fps = (frames * 1000) / (now - start);
+    start = now;
+    frames = 0;
+    if (grace > 0) { grace--; return; }
+    low = fps < floor ? low + 1 : 0;
+    if (low >= seconds && !quality.forced && quality.tier !== 'low') {
+      console.info(`[quality] ${Math.round(fps)} fps for ${seconds}s, dropping from ${quality.tier}`);
+      setTier(ORDER[ORDER.indexOf(quality.tier) + 1]);
+      low = 0;
+      grace = graceSeconds; // let the new tier warm up (shader compile)
+    }
+  });
+}

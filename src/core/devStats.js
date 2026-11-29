@@ -1,4 +1,5 @@
 // Dev-only readout (imported only when import.meta.env.DEV). Toggle with the ` key.
+// Shift+K simulates a WebGL context loss, restored after 2 s.
 import { quality } from './quality.js';
 
 export function attachDevStats(root, loop, renderer) {
@@ -25,5 +26,11 @@ export function attachDevStats(root, loop, renderer) {
 
   addEventListener('keydown', (e) => {
     if (e.key === '`') box.hidden = !box.hidden;
+    if (e.key === 'K' && e.shiftKey) {
+      const ext = renderer.getContext().getExtension('WEBGL_lose_context');
+      if (!ext) return;
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 2000);
+    }
   });
 }
