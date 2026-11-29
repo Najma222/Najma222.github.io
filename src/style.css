@@ -139,3 +139,8 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 @media (prefers-reduced-motion: reduce){
   .card-backdrop, .card{ transition:none; }
 }
+
+/* Finale card */
+.finale h2{ color:var(--gold); font-size:clamp(24px,7vw,32px); }
+.finale-actions{ display:flex; flex-wrap:wrap; gap:10px; margin-top:16px; }
+.finale-actions .btn{ text-decoration:none; flex:1 1 auto; }

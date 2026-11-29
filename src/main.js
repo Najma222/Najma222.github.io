@@ -16,7 +16,8 @@ import { playIntro } from './player/intro.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam } from './player/followCam.js';
 import { createLanterns } from './world/lanterns.js';
-import { openCard, isCardOpen } from './ui/cards.js';
+import { openCard, openFinaleCard, isCardOpen, closeCard } from './ui/cards.js';
+import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
@@ -77,8 +78,9 @@ function boot() {
   ctx.canvas.setAttribute('aria-label',
     'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern to reopen it.');
 
+  let devNoCards = false;
   function showCard(project) {
-    if (isCardOpen()) return;
+    if (isCardOpen() || devNoCards) return;
     star.controlEnabled = false;
     movement.stop();
     openCard(project, {
@@ -112,12 +114,57 @@ function boot() {
     if (l) { e.preventDefault(); showCard(l.project); }
   });
 
+  // --- constellation: each spark becomes the next star of NAJMA ---
+  const constellation = createConstellation(ctx.scene, projects.projects.length, ctx);
+  let sparksLaunched = 0;
+  lanterns.setSparkTarget((l, out) => constellation.targetFor(sparksLaunched++, out));
+  let finaleState = 'waiting'; // waiting -> pending -> playing -> done
+  lanterns.onSparkArrive(() => {
+    constellation.lightNext();
+    if (lanterns.litCount === lanterns.list.length) finaleState = 'pending';
+  });
+
+  function replay() {
+    closeCard();
+    lanterns.reset();
+    constellation.reset();
+    sparksLaunched = 0;
+    finaleState = 'waiting';
+    follow.setTilt(0);
+    movement.glideTo(0, 6, { instant: true });
+    star.controlEnabled = true;
+    ctx.canvas.focus({ preventScroll: true });
+  }
+
+  function startFinale() {
+    finaleState = 'playing';
+    star.controlEnabled = false;
+    movement.stop();
+    follow.setTilt(1);
+    constellation.setFinale(true);
+    setTimeout(() => {
+      openFinaleCard(projects.owner, {
+        returnFocus: ctx.canvas,
+        onReplay: replay,
+        onClose() {
+          if (finaleState !== 'playing') return; // replay already reset things
+          finaleState = 'done';
+          follow.setTilt(0);
+          star.controlEnabled = true;
+        },
+      });
+    }, reducedMotion ? 300 : 2600);
+  }
+
   // Order matters: move, ignite, draw the star (trail), then the camera follows.
   loop.add((dt, t) => {
     movement.update(dt);
     lanterns.update(dt, t, star, ctx.renderer);
     star.update(dt, t, ctx.renderer);
     follow.update(dt);
+    constellation.update(dt, t);
+    // The finale waits for the last project card to be closed and the lines to finish.
+    if (finaleState === 'pending' && !isCardOpen() && constellation.complete) startFinale();
   });
 
   onTierChange((settings) => {
@@ -221,7 +268,10 @@ function boot() {
       if (g) { const [x, z] = g.split(',').map(Number); movement.glideTo(x, z); }
       // Dev-only: ?ignite=0 lights lantern 0 straight away (tests cards / sparks).
       const ig = import.meta.env.DEV && new URLSearchParams(location.search).get('ignite');
-      if (ig) lanterns.igniteIndex(Number(ig));
+      if (ig === 'all') {
+        devNoCards = true; // straight to the constellation + finale
+        lanterns.list.forEach((_, i) => lanterns.igniteIndex(i));
+      } else if (ig) lanterns.igniteIndex(Number(ig));
     },
   });
 

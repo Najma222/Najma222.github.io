@@ -267,6 +267,8 @@ export function createLanterns(scene, projects, { settings }) {
   const sparkTarget = new Vector3();
   const tmp = new Vector3();
   let onIgnite = null;
+  let sparkTargetFn = null;  // (lantern, outVec3) -> where its spark flies
+  let onSparkArrive = null;
 
   function ignite(l) {
     if (l.lit) return;
@@ -274,9 +276,10 @@ export function createLanterns(scene, projects, { settings }) {
     l.litT = 0;
     l.mat.uniforms.uEmissive.value.copy(l.litColor);
     l.glowMat.color.copy(l.litColor);
-    sparkTarget.set(l.x, l.baseY + 70, l.z - 20);
+    if (sparkTargetFn) sparkTargetFn(l, sparkTarget);
+    else sparkTarget.set(l.x, l.baseY + 70, l.z - 20);
     tmp.set(l.x, l.root.position.y + 0.9 * l.scale, l.z);
-    launchSpark(tmp, sparkTarget, l.litColor);
+    launchSpark(tmp, sparkTarget, l.litColor, () => onSparkArrive?.(l));
     onIgnite?.(l.project, l);
   }
 
@@ -293,6 +296,18 @@ export function createLanterns(scene, projects, { settings }) {
     list: lanterns,
     get litCount() { let n = 0; for (const l of lanterns) if (l.lit) n++; return n; },
     onIgnite(fn) { onIgnite = fn; },
+    setSparkTarget(fn) { sparkTargetFn = fn; },
+    onSparkArrive(fn) { onSparkArrive = fn; },
+    reset() {
+      for (const l of lanterns) {
+        l.lit = false;
+        l.litT = 0;
+        l.mat.uniforms.uEmissive.value.copy(TEAL);
+        l.mat.uniforms.uRim.value.copy(TEAL);
+        l.glowMat.color.copy(TEAL);
+        l.glow.scale.setScalar(3.2);
+      }
+    },
     launchSpark,
     igniteIndex(i) { if (lanterns[i]) ignite(lanterns[i]); },
 
@@ -371,6 +386,7 @@ export function createLanterns(scene, projects, { settings }) {
         const p = s.sprite.position;
         p.lerpVectors(s.from, s.to, e);
         p.y += Math.sin(u * Math.PI) * 4; // slight arc
+        s.sprite.scale.setScalar(1.4 + 9 * e); // stays visible as it flies far away
         s.mat.opacity = u < 0.85 ? 1 : (1 - u) / 0.15;
         emitTrail(p, s.mat.color);
         emitTrail(p, s.mat.color);
