@@ -4,6 +4,7 @@
 import { Vector3 } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { el } from '../ui/dom.js';
+import { spawnRipple } from '../world/water.js';
 
 // Timeline, seconds from start.
 const T_APPEAR = 0.35;  // star fades in as a point in the sky
@@ -49,13 +50,13 @@ export function playIntro({ star, camera, loop, uiRoot, look, lookStart, onDone 
     star.position.copy(land);
     star.resetTrail();
     star.setVisible(1);
-    if (withPulse) star.pulse(1);
+    if (withPulse) { star.pulse(1); spawnRipple(land.x, land.z, 1); }
     look.copy(lookEnd);
     camera.lookAt(look);
     veil.classList.add('gone');
     setTimeout(() => veil.remove(), 1200);
-    star.controlEnabled = true;
-    onDone?.();
+    // Next tick: the tap that skipped the intro must not also become a glide target.
+    setTimeout(() => { star.controlEnabled = true; onDone?.(); }, 0);
   }
 
   function skip() { finish(t < T_LAND); }
@@ -85,6 +86,7 @@ export function playIntro({ star, camera, loop, uiRoot, look, lookStart, onDone 
     if (!landed && t >= T_LAND) {
       landed = true;
       star.pulse(1);
+      spawnRipple(land.x, land.z, 1);
     }
 
     // Camera tilts down with the star, settling slightly after it lands.

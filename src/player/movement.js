@@ -1,0 +1,190 @@
+// Star movement: smooth gliding (eased acceleration and deceleration, never a
+// hard stop), from three inputs:
+//   - keyboard: WASD / arrow keys (camera-relative; the camera always faces -z)
+//   - click or tap on the water: glide there
+//   - hold and drag (touch or mouse): the star keeps chasing the pointer
+// The lake edge pushes back softly instead of acting as a wall.
+// Pointer Events only. Nothing is allocated in update().
+import { Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { shoreRadius } from '../world/shore.js';
+import { spawnRipple } from '../world/water.js';
+
+const MAX_SPEED = 7;          // units / second
+const ACCEL = 3.2;            // easing rates (1/s): higher = snappier
+const DECEL = 2.2;
+const ARRIVE_GAIN = 1.6;      // slows down when closing on a target
+const EDGE_MARGIN = 2.2;      // stay this far inside the shoreline
+const EDGE_ZONE = 3.5;        // push-back ramps up over this distance
+const RIPPLE_SPACING = 1.3;   // units travelled between ripples
+const MIN_RIPPLE_SPEED = 0.8;
+
+const KEYMAP = {
+  KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right',
+};
+
+const isTyping = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+
+export function createMovement({ star, camera, canvas }) {
+  const vel = new Vector3();
+  const desired = new Vector3();
+  const target = new Vector3();
+  let hasTarget = false;
+  let travelled = 0;
+  const keys = { up: false, down: false, left: false, right: false };
+
+  // Keep a point inside the soft boundary.
+  function clampInside(v, extra = 0) {
+    const r = Math.hypot(v.x, v.z);
+    const lim = shoreRadius(Math.atan2(v.z, v.x)) - EDGE_MARGIN - extra;
+    if (r > lim) { v.x *= lim / r; v.z *= lim / r; }
+  }
+
+  // --- keyboard ---
+  function onKey(e, down) {
+    const k = KEYMAP[e.code];
+    if (!k || isTyping(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+    keys[k] = down;
+    if (down) {
+      hasTarget = false; // keys take over from a tap target
+      if (e.code.startsWith('Arrow')) e.preventDefault();
+    }
+  }
+  const keydown = (e) => onKey(e, true);
+  const keyup = (e) => onKey(e, false);
+  const releaseAll = () => { keys.up = keys.down = keys.left = keys.right = false; };
+  addEventListener('keydown', keydown);
+  addEventListener('keyup', keyup);
+  addEventListener('blur', releaseAll);
+
+  // --- pointer: tap to glide, hold/drag to steer ---
+  const ndc = new Vector2();
+  const raycaster = new Raycaster();
+  const water = new Plane(new Vector3(0, 1, 0), 0);
+  const hit = new Vector3();
+  let activePointer = null;
+
+  function aim(e) {
+    const rect = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    if (!raycaster.ray.intersectPlane(water, hit)) return false; // sky: ignore
+    target.set(hit.x, 0, hit.z);
+    clampInside(target, 0.3);
+    hasTarget = true;
+    return true;
+  }
+
+  function onDown(e) {
+    if (!star.controlEnabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    activePointer = e.pointerId;
+    canvas.setPointerCapture?.(e.pointerId);
+    if (aim(e)) spawnRipple(target.x, target.z, 0.5); // shows where you tapped
+  }
+  function onMove(e) {
+    if (e.pointerId === activePointer) aim(e);
+  }
+  function onUp(e) {
+    if (e.pointerId !== activePointer) return;
+    activePointer = null;
+    canvas.releasePointerCapture?.(e.pointerId);
+  }
+  canvas.addEventListener('pointerdown', onDown);
+  canvas.addEventListener('pointermove', onMove);
+  canvas.addEventListener('pointerup', onUp);
+  canvas.addEventListener('pointercancel', onUp);
+
+  return {
+    velocity: vel,
+
+    // Programmatic glide (Phase 6 "Jump to" menu). instant = teleport.
+    glideTo(x, z, { instant = false } = {}) {
+      target.set(x, 0, z);
+      clampInside(target, 0.3);
+      if (instant) {
+        star.position.x = target.x;
+        star.position.z = target.z;
+        vel.set(0, 0, 0);
+        hasTarget = false;
+        star.resetTrail();
+      } else {
+        hasTarget = true;
+      }
+    },
+
+    stop() { hasTarget = false; releaseAll(); },
+
+    update(dt) {
+      if (!star.controlEnabled) return;
+      const p = star.position;
+
+      // 1. What velocity do the inputs ask for?
+      const ix = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+      const iz = (keys.down ? 1 : 0) - (keys.up ? 1 : 0);
+      if (ix || iz) {
+        const len = Math.hypot(ix, iz);
+        desired.set((ix / len) * MAX_SPEED, 0, (iz / len) * MAX_SPEED);
+      } else if (hasTarget) {
+        const dx = target.x - p.x, dz = target.z - p.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 0.15 && activePointer === null) {
+          hasTarget = false;
+          desired.set(0, 0, 0);
+        } else {
+          const sp = Math.min(MAX_SPEED, d * ARRIVE_GAIN);
+          desired.set((dx / d) * sp, 0, (dz / d) * sp);
+        }
+      } else {
+        desired.set(0, 0, 0);
+      }
+
+      // 2. Ease toward it (exponential smoothing: frame-rate independent).
+      const speeding = desired.lengthSq() > vel.lengthSq();
+      const k = 1 - Math.exp(-(speeding ? ACCEL : DECEL) * dt);
+      vel.x += (desired.x - vel.x) * k;
+      vel.z += (desired.z - vel.z) * k;
+
+      // 3. Soft shore: a growing inward push near the edge, and outward speed bleeds off.
+      const r = Math.hypot(p.x, p.z);
+      if (r > 0.001) {
+        const lim = shoreRadius(Math.atan2(p.z, p.x)) - EDGE_MARGIN;
+        const over = r - (lim - EDGE_ZONE);
+        if (over > 0) {
+          const nx = p.x / r, nz = p.z / r;
+          const out = vel.x * nx + vel.z * nz;
+          const t = Math.min(1, over / EDGE_ZONE);
+          if (out > 0) { vel.x -= nx * out * t * 0.9; vel.z -= nz * out * t * 0.9; }
+          vel.x -= nx * t * t * 6 * dt;
+          vel.z -= nz * t * t * 6 * dt;
+        }
+      }
+
+      // 4. Integrate (+ a safety clamp that should never be reached in practice).
+      p.x += vel.x * dt;
+      p.z += vel.z * dt;
+      clampInside(p, -0.6);
+
+      // 5. Ripples while moving.
+      const speed = Math.hypot(vel.x, vel.z);
+      if (speed > MIN_RIPPLE_SPEED) {
+        travelled += speed * dt;
+        if (travelled >= RIPPLE_SPACING) {
+          travelled = 0;
+          spawnRipple(p.x, p.z, Math.min(1, 0.35 + speed / MAX_SPEED));
+        }
+      } else {
+        travelled = RIPPLE_SPACING * 0.6; // first ripple comes quickly on the next start
+      }
+    },
+
+    dispose() {
+      removeEventListener('keydown', keydown);
+      removeEventListener('keyup', keyup);
+      removeEventListener('blur', releaseAll);
+      canvas.removeEventListener('pointerdown', onDown);
+      canvas.removeEventListener('pointermove', onMove);
+      canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointercancel', onUp);
+    },
+  };
+}

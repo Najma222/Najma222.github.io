@@ -13,6 +13,8 @@ import { createShore } from './world/shore.js';
 import { createLighting } from './world/lighting.js';
 import { createStar } from './player/star.js';
 import { playIntro } from './player/intro.js';
+import { createMovement } from './player/movement.js';
+import { createFollowCam } from './player/followCam.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
 
@@ -39,10 +41,13 @@ function boot() {
 
   const ctx = createRenderer(app, quality.settings, { antialias: quality.tier !== 'low' });
 
-  // Start view; Phase 3 replaces it with a follow cam.
+  // Start view (used by the intro); after it, the follow cam owns the camera.
   const camBase = new Vector3(0, 2.6, 14);
   const look = new Vector3(0, 5, -40);
-  ctx.onResize((w, h) => applyStartFraming(ctx.camera, w / h, camBase, look));
+  let follow = null;
+  ctx.onResize((w, h) => {
+    if (!follow?.active) applyStartFraming(ctx.camera, w / h, camBase, look);
+  });
 
   // Prevent double-tap zoom / long-press menus / pull-to-refresh on the canvas.
   ctx.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -63,7 +68,14 @@ function boot() {
 
   // The star outlives tier changes (its state matters); it only resizes its trail.
   const star = createStar(ctx.scene, quality.settings);
-  loop.add((dt, t) => star.update(dt, t, ctx.renderer));
+  const movement = createMovement({ star, camera: ctx.camera, canvas: ctx.canvas });
+  follow = createFollowCam(ctx.camera, star);
+  // Order matters: move, then draw the star (trail), then the camera follows.
+  loop.add((dt, t) => {
+    movement.update(dt);
+    star.update(dt, t, ctx.renderer);
+    follow.update(dt);
+  });
 
   onTierChange((settings) => {
     ctx.applyQuality(settings);
@@ -109,12 +121,14 @@ function boot() {
   function openList(opts = {}) {
     if (list) return;
     loop.stop();
+    movement.stop(); // no keys stuck "down" while the list is open
     hud.hidden = true;
     list = showListView(ui, projects, opts);
   }
   function closeList() {
     list.close();
     list = null;
+    movement.stop();
     hud.hidden = false;
     if (!contextLost) loop.start();
     skip.focus();
@@ -157,6 +171,12 @@ function boot() {
   playIntro({
     star, camera: ctx.camera, loop, uiRoot: ui, look,
     lookStart: new Vector3(0, 22, -40),
+    onDone() {
+      follow.start(look);
+      // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.
+      const g = import.meta.env.DEV && new URLSearchParams(location.search).get('glide');
+      if (g) { const [x, z] = g.split(',').map(Number); movement.glideTo(x, z); }
+    },
   });
 
   if (import.meta.env.DEV) {

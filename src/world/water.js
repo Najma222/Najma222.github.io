@@ -1,4 +1,4 @@
-import { CircleGeometry, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
+import { CircleGeometry, Color, Mesh, ShaderMaterial, Vector3, Vector4 } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { SKY_GLSL, skyUniforms } from './sky.js';
 
@@ -14,6 +14,22 @@ export const lakeLight = {
   uLightColor: { value: new Color(0x9fefff) },
   uLightStrength: { value: 0 },
 };
+
+// Expanding ring ripples. A fixed pool of uniforms (no meshes): each slot is
+// (x, z, start time, strength). spawnRipple() overwrites the oldest slot.
+const MAX_RIPPLES = 12;
+const RIPPLE_SLOTS = reducedMotion ? 6 : MAX_RIPPLES; // fewer when motion is reduced
+const RIPPLE_LIFE = 2.6; // seconds
+export const rippleUniforms = {
+  uRipples: { value: Array.from({ length: MAX_RIPPLES }, () => new Vector4(0, 0, -1e4, 0)) },
+  uClock: { value: 0 },
+};
+let nextRipple = 0;
+
+export function spawnRipple(x, z, strength = 1) {
+  rippleUniforms.uRipples.value[nextRipple].set(x, z, rippleUniforms.uClock.value, strength);
+  nextRipple = (nextRipple + 1) % RIPPLE_SLOTS;
+}
 
 const VERT = /* glsl */ `
 varying vec3 vWorld;
@@ -33,7 +49,28 @@ uniform vec3 uFar;
 uniform vec3 uLightPos;
 uniform vec3 uLightColor;
 uniform float uLightStrength;
+uniform vec4 uRipples[${MAX_RIPPLES}];
+uniform float uClock;
 varying vec3 vWorld;
+
+// Sum of live ripples at p: xy = slope (tilts the normal), z = crest brightness.
+vec3 ripples(vec2 p) {
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < ${MAX_RIPPLES}; i++) {
+    vec4 rp = uRipples[i];
+    float age = uClock - rp.z;
+    if (age < 0.0 || age > ${RIPPLE_LIFE.toFixed(2)}) continue;
+    vec2 d = p - rp.xy;
+    float dist = length(d);
+    float x = (dist - (0.25 + age * 1.9)) / (0.16 + age * 0.07);
+    float fade = 1.0 - age / ${RIPPLE_LIFE.toFixed(2)};
+    fade *= fade * rp.w;
+    float e = exp(-x * x);
+    acc.xy += (d / max(dist, 0.001)) * (-2.0 * x * e) * fade * 0.1;
+    acc.z += e * fade;
+  }
+  return acc;
+}
 
 // Soft pool of light under the star, plus a glinting reflection of it.
 vec3 starLight(vec3 n, vec3 v) {
@@ -96,6 +133,8 @@ void main() {
      + wave(p, vec2(-0.976, -0.217), 5.3, 2.3, 0.004);
   #endif
   g *= 1.0 - smoothstep(20.0, 60.0, dist);
+  vec3 rip = ripples(p);
+  g += rip.xy;
 
   vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 r = reflect(v, n);
@@ -106,6 +145,7 @@ void main() {
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(p, dist));
   col += starLight(n, v);
+  col += vec3(0.55, 0.75, 0.95) * (rip.z * 0.2);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -125,6 +165,7 @@ void main() {
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(vWorld.xz, dist));
   col += starLight(vec3(0.0, 1.0, 0.0), v);
+  col += vec3(0.55, 0.75, 0.95) * (ripples(vWorld.xz).z * 0.32); // crests only, no normals
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -139,6 +180,7 @@ export function createWater(scene, settings) {
   const uniforms = {
     ...skyUniforms,
     ...lakeLight,
+    ...rippleUniforms,
     uTime: { value: 0 },
     uNear: { value: new Color(0x1b5a8a) },
     uFar: { value: new Color(0x3b86c4) },
@@ -162,6 +204,7 @@ export function createWater(scene, settings) {
     mesh,
     update(dt, t) {
       uniforms.uTime.value = t * speed;
+      rippleUniforms.uClock.value = t; // real time: ripples expand at a steady rate
     },
     dispose() {
       scene.remove(mesh);
