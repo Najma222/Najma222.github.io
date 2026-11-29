@@ -1,10 +1,19 @@
-import { CircleGeometry, Color, Mesh, ShaderMaterial } from 'three';
+import { CircleGeometry, Color, Mesh, ShaderMaterial, Vector3 } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { SKY_GLSL, skyUniforms } from './sky.js';
 
 // The playable lake. world/shore.js draws its edge; Phase 3's boundary uses it too.
 export const LAKE_RADIUS = 42;
 const WATER_RADIUS = LAKE_RADIUS + 6; // runs a little under the shore
+
+// The player star's light on the lake. The water is a custom shader (scene
+// lights don't reach it), so player/star.js writes these each frame. Shared
+// objects: they survive the water being rebuilt on a tier change.
+export const lakeLight = {
+  uLightPos: { value: new Vector3(0, -100, 0) },
+  uLightColor: { value: new Color(0x9fefff) },
+  uLightStrength: { value: 0 },
+};
 
 const VERT = /* glsl */ `
 varying vec3 vWorld;
@@ -21,7 +30,20 @@ ${SKY_GLSL}
 uniform float uTime;
 uniform vec3 uNear;
 uniform vec3 uFar;
+uniform vec3 uLightPos;
+uniform vec3 uLightColor;
+uniform float uLightStrength;
 varying vec3 vWorld;
+
+// Soft pool of light under the star, plus a glinting reflection of it.
+vec3 starLight(vec3 n, vec3 v) {
+  vec3 L = uLightPos - vWorld;
+  float d2 = dot(L, L);
+  vec3 c = uLightColor * (0.14 * uLightStrength / (1.0 + d2 * 0.12));
+  float s = pow(max(dot(reflect(v, n), normalize(L)), 0.0), 60.0);
+  c += uLightColor * (s * 0.55 * uLightStrength / (1.0 + d2 * 0.02));
+  return c;
+}
 
 // Lighter-blue lake: #1b5a8a near the camera brightening to #3b86c4 far away.
 vec3 waterBase(float dist) {
@@ -83,6 +105,7 @@ void main() {
 
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(p, dist));
+  col += starLight(n, v);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -101,6 +124,7 @@ void main() {
   float fres = 0.04 + 0.96 * pow(1.0 - clamp(-v.y, 0.0, 1.0), 5.0);
   vec3 col = mix(waterBase(dist), skyColor(r), fres * 0.7);
   col += moonPath(v, glints(vWorld.xz, dist));
+  col += starLight(vec3(0.0, 1.0, 0.0), v);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -114,6 +138,7 @@ export function createWater(scene, settings) {
 
   const uniforms = {
     ...skyUniforms,
+    ...lakeLight,
     uTime: { value: 0 },
     uNear: { value: new Color(0x1b5a8a) },
     uFar: { value: new Color(0x3b86c4) },

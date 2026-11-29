@@ -70,8 +70,10 @@ vec3 moon(vec3 d) {
               + smoothstep(0.32, 0.0, length(q - vec2(0.25, -0.12))) * 0.8
               + smoothstep(0.22, 0.0, length(q - vec2(0.05, 0.45))) * 0.6;
   float mc = max(m, 0.0);
-  float halo = (pow(mc, 900.0) * 0.55 + pow(mc, 90.0) * 0.18) * uGain * 1.6;
-  return uMoonColor * (disc * (1.5 - 0.35 * maria) + halo);
+  float halo = (pow(mc, 900.0) * 0.5 + pow(mc, 90.0) * 0.16) * uGain * 1.6;
+  // Disc stays just under the bloom threshold (renderer.js): tone mapping still
+  // renders it near-white, but bloom never smears it across the sky.
+  return uMoonColor * min(disc * (0.95 - 0.25 * maria) + halo, 0.98);
 }
 
 vec3 skyColor(vec3 d) {

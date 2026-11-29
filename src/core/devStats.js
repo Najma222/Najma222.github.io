@@ -2,7 +2,7 @@
 // Shift+K simulates a WebGL context loss, restored after 2 s.
 import { quality } from './quality.js';
 
-export function attachDevStats(root, loop, renderer) {
+export function attachDevStats(root, loop, renderer, ctx) {
   const box = document.createElement('div');
   box.className = 'dev-stats';
   box.setAttribute('aria-hidden', 'true');
@@ -17,7 +17,7 @@ export function attachDevStats(root, loop, renderer) {
     const r = renderer.info.render;
     const m = renderer.info.memory;
     box.textContent =
-      `${quality.tier}${quality.forced ? ' (forced)' : ''} · ${Math.round(frames / acc)} fps` +
+      `${quality.tier}${quality.forced ? ' (forced)' : ''}${ctx?.bloom ? ' +bloom' : ''} · ${Math.round(frames / acc)} fps` +
       ` · probe ${quality.probeFps ?? '…'} · ${r.calls} draws · ${r.triangles} tris` +
       ` · ${m.geometries} geo · ${m.textures} tex · dpr ${renderer.getPixelRatio()}`;
     acc = 0;

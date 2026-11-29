@@ -11,6 +11,8 @@ import { createSky, skyUniforms } from './world/sky.js';
 import { createWater } from './world/water.js';
 import { createShore } from './world/shore.js';
 import { createLighting } from './world/lighting.js';
+import { createStar } from './player/star.js';
+import { playIntro } from './player/intro.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
 
@@ -59,14 +61,21 @@ function boot() {
   }
   buildWorld();
 
+  // The star outlives tier changes (its state matters); it only resizes its trail.
+  const star = createStar(ctx.scene, quality.settings);
+  loop.add((dt, t) => star.update(dt, t, ctx.renderer));
+
   onTierChange((settings) => {
     ctx.applyQuality(settings);
     buildWorld();
+    star.applyQuality(settings);
   });
 
+  const SKY_GAIN = skyUniforms.uGain.value; // calibrated base (sky.js)
   function applyBrightness(b) {
     ctx.renderer.toneMappingExposure = b.exposure;
     skyUniforms.uLift.value = b.lift;
+    skyUniforms.uGain.value = SKY_GAIN * b.gain;
   }
   applyBrightness(getBrightness());
 
@@ -145,9 +154,13 @@ function boot() {
 
   loop.start();
   refineTier(loop).then(() => watchFps(loop));
+  playIntro({
+    star, camera: ctx.camera, loop, uiRoot: ui, look,
+    lookStart: new Vector3(0, 22, -40),
+  });
 
   if (import.meta.env.DEV) {
-    import('./core/devStats.js').then((m) => m.attachDevStats(ui, loop, ctx.renderer));
+    import('./core/devStats.js').then((m) => m.attachDevStats(ui, loop, ctx.renderer, ctx));
   }
 }
 

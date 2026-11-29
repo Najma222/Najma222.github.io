@@ -1,9 +1,11 @@
 // Brightness setting: Dim / Normal / Bright. Session memory only (a variable,
-// never storage). Adjusts tone-mapping exposure (always >= 1.2) and sky lift.
+// never storage). Exposure never drops below 1.2 (CLAUDE.md), so Dim darkens
+// through `gain` (scales the sky/lake shader colours) instead.
+// Normal was chosen by eye on 2026-11-29 (it was the first "Dim").
 export const BRIGHTNESS_STEPS = [
-  { id: 'dim', label: 'Dim', exposure: 1.2, lift: 0 },
-  { id: 'normal', label: 'Normal', exposure: 1.4, lift: 0.06 },
-  { id: 'bright', label: 'Bright', exposure: 1.75, lift: 0.16 },
+  { id: 'dim', label: 'Dim', exposure: 1.2, lift: 0, gain: 0.8 },
+  { id: 'normal', label: 'Normal', exposure: 1.2, lift: 0, gain: 1 },
+  { id: 'bright', label: 'Bright', exposure: 1.4, lift: 0.06, gain: 1 },
 ];
 
 let index = 1; // Normal

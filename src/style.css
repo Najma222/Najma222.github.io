@@ -91,3 +91,10 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
   font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--cyan);
   background:rgba(5,4,13,.8); padding:4px 8px; border-radius:3px; max-width:60vw; }
 #ui > .dev-stats{ pointer-events:none; }
+
+/* Opening sequence: starts black, fades to reveal the falling star. */
+.intro-veil{ position:fixed; inset:0; background:var(--void); opacity:1;
+  transition:opacity 1.3s ease-in .15s; }
+.intro-veil.fading{ opacity:0; }
+.intro-veil.gone{ opacity:0; transition-duration:.25s; transition-delay:0s; }
+#ui > .intro-veil{ pointer-events:none; }

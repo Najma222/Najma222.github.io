@@ -17,7 +17,7 @@ export function createLoop(render) {
     if (dt > MAX_DT) dt = MAX_DT;
     elapsed += dt;
     for (let i = 0; i < updates.length; i++) updates[i](dt, elapsed);
-    render();
+    render(dt);
   }
 
   function remove(fn) {

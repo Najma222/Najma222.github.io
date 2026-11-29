@@ -2,9 +2,9 @@
 // step it down. Other modules read `quality.settings` and never guess on their own.
 
 export const TIERS = {
-  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  particleScale: 1 },
-  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  particleScale: 0.6 },
-  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, particleScale: 0.35 },
+  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  bloomScale: 1,   particleScale: 1 },
+  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  bloomScale: 0.6, particleScale: 0.6 },
+  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, bloomScale: 0,   particleScale: 0.35 },
 };
 
 const ORDER = ['high', 'medium', 'low'];
