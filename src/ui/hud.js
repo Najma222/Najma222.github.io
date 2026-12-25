@@ -9,9 +9,20 @@ const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)
 
 export function createHud(root, { destinations, onJump }) {
   // --- progress counter ---
-  const progress = el('p', 'progress glass');
+  const progress = el('p', 'progress bare');
   progress.setAttribute('role', 'status');
   progress.setAttribute('aria-live', 'polite');
+  const progressText = el('span', 'progress-text');
+  // One dot per project, in its own colour (shown with ?look=blender, where the
+  // lanterns themselves are all warm candlelight): hollow = unlit, filled = lit.
+  const dotsWrap = el('span', 'progress-dots');
+  dotsWrap.setAttribute('aria-hidden', 'true');
+  const dots = destinations.filter((d) => d.color).map((d) => {
+    const dot = el('span', `pdot pdot-${d.color}`);
+    dotsWrap.append(dot);
+    return dot;
+  });
+  progress.append(dotsWrap, progressText);
 
   // --- edge arrow ---
   const arrow = el('div', 'edge-arrow');
@@ -21,7 +32,7 @@ export function createHud(root, { destinations, onJump }) {
 
   // --- jump menu ---
   const wrap = el('div', 'jump');
-  const toggle = el('button', 'btn jump-toggle');
+  const toggle = el('button', 'btn bare jump-toggle');
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'jump-menu');
@@ -35,7 +46,13 @@ export function createHud(root, { destinations, onJump }) {
     const li = el('li');
     const b = el('button', 'jump-item');
     b.type = 'button';
-    b.append(el('span', 'jump-kind', d.kind), el('span', 'jump-label', d.label));
+    const kind = el('span', 'jump-kind', d.kind);
+    if (d.color) {
+      const dot = el('span', `pdot pdot-${d.color} is-lit`);
+      dot.setAttribute('aria-hidden', 'true');
+      kind.prepend(dot);
+    }
+    b.append(kind, el('span', 'jump-label', d.label));
     b.addEventListener('click', () => { closeMenu(); onJump(d); });
     li.append(b);
     menu.append(li);
@@ -81,7 +98,11 @@ export function createHud(root, { destinations, onJump }) {
 
   return {
     setProgress(lit, total) {
-      progress.textContent = `${lit} / ${total} lanterns lit`;
+      progressText.textContent = `${lit} / ${total} lanterns lit`;
+    },
+    // flags[i] = is project i lit (only the dots use it).
+    setLit(flags) {
+      for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('is-lit', !!flags[i]);
     },
     showHint() {
       hint.hidden = false;

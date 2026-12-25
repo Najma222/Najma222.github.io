@@ -1,14 +1,16 @@
 import {
-  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DoubleSide, Group,
-  Mesh, Points, ShaderMaterial, SphereGeometry, Vector3,
+  AdditiveBlending, BackSide, BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, Group,
+  Mesh, Points, ShaderMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3,
 } from 'three';
 import { reducedMotion, starCount } from '../core/quality.js';
+import { REFLECT_LAYER } from './layers.js';
+import { LOOK_BLENDER } from '../core/look.js';
 
 export const SKY_RADIUS = 220;
 const STAR_RADIUS = SKY_RADIUS * 0.97;
 
 // Moon: ~17 degrees above the horizon, a little right of the starting view (-z).
-const MOON_ELEV = 17 * Math.PI / 180;
+const MOON_ELEV = 15.5 * Math.PI / 180; // above the island, inside the tilted-down view
 const MOON_AZ = 14 * Math.PI / 180;
 export const MOON_DIR = new Vector3(
   Math.sin(MOON_AZ) * Math.cos(MOON_ELEV),
@@ -21,20 +23,69 @@ const MOON_V = new Vector3().crossVectors(MOON_U, MOON_DIR).normalize();
 
 // Shared with water.js so the lake reflects exactly the same sky.
 // Colours from CLAUDE.md "Visibility rules" (sRGB hex, converted to linear).
+// ?look=blender: the world gradient of assets/prototypes/sg_garden_prototype.blend
+// (linear values, read straight from its colour ramp), shown through AgX at
+// exposure 1 with no gain, so it reaches the screen as it does in Blender.
+const BLENDER_SKY = {
+  zenith: new Color().setRGB(0.007, 0.010, 0.042),
+  mid: new Color().setRGB(0.021, 0.03, 0.095), // a touch under Blender's ramp: our frame top sits lower
+  glow: new Color().setRGB(0.075, 0.072, 0.20),
+  violet: new Color().setRGB(0.16, 0.12, 0.30),
+};
+// Reflections of the sky (stars, NAJMA, moon column) are painted on the water at
+// FIXED world positions: where the mirrored sky direction, seen from this anchor
+// (the start viewpoint, set by main.js), meets the pond. Before, the mirrors were
+// flipped copies inside the sky groups, which follow the camera, so they slid
+// along with the player like a screen overlay.
+export const mirrorAnchor = { value: new Vector3(0, 6, 22) };
+export const mirrorTime = { value: 0 };
+// Sky reflections are TRUE planar mirror images of world-fixed objects: each sky
+// point is placed at anchor + direction * MIRROR_R (a fixed place in the world),
+// mirrored through the water plane, and drawn where the line from the camera to
+// that mirror image crosses the water. So the reflection keeps its shape (a
+// recognisable, upside-down NAJMA), shifts naturally with perspective as the
+// viewer moves, and belongs to one place in the world: it never rides along with
+// the camera, and it never fades when the viewer turns.
+export const MIRROR_GLSL = /* glsl */ `
+uniform vec3 uMirrorAnchor;
+uniform float uMirrorTime;
+const float MIRROR_R = 140.0;
+// p: a sky point relative to the dome centre. Returns the world point on the
+// water where its reflection is seen; far = its distance from the camera.
+vec3 mirrorOnWater(vec3 p, out float far) {
+  vec3 obj = uMirrorAnchor + normalize(p) * MIRROR_R;
+  vec3 img = vec3(obj.x, -obj.y, obj.z);
+  vec3 c = cameraPosition;
+  float t = (c.y - 0.03) / max(c.y - img.y, 1e-3);
+  vec3 w = c + (img - c) * t;
+  far = length(w.xz - c.xz);
+  // Gentle ripples: the image wavers sideways a little, more with distance.
+  float r = sin(w.z * 1.3 + uMirrorTime * 1.1) + 0.5 * sin(w.z * 2.9 - uMirrorTime * 1.7 + w.x * 0.4);
+  w.x += r * (0.02 + far * 0.004);
+  w.y = 0.03;
+  return w;
+}
+`;
+
 export const skyUniforms = {
-  uZenith: { value: new Color(0x1a2766) },
-  uMid: { value: new Color(0x2f4398) },
-  uGlow: { value: new Color(0x7f8fe0) },
-  uViolet: { value: new Color(0xb79cf0) },
+  uZenith: { value: LOOK_BLENDER ? BLENDER_SKY.zenith : new Color(0x1a2766) },
+  uMid: { value: LOOK_BLENDER ? BLENDER_SKY.mid : new Color(0x2f4398) },
+  uGlow: { value: LOOK_BLENDER ? BLENDER_SKY.glow : new Color(0x7f8fe0) },
+  uViolet: { value: LOOK_BLENDER ? BLENDER_SKY.violet : new Color(0xb79cf0) },
   uMoonDir: { value: MOON_DIR },
   uMoonU: { value: MOON_U },
   uMoonV: { value: MOON_V },
   uMoonColor: { value: new Color(0xfff1d6) },
+  // Baked from the Blender moon (assets/prototypes/sg_moon_prototype.blend): ivory
+  // highlands, silver maria, subtle craters. Until it loads (or if it fails) the
+  // soft analytic disc below is used.
+  uMoonTex: { value: new DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1) },
+  uMoonTexOn: { value: 0 },
   uLift: { value: 0 }, // Brightness setting: raises the darks a little
   // ACES at exposure >= 1.2 brightens everything ~2.5x (three scales by
   // exposure / 0.6). This gain is calibrated from screenshots so the colours
   // that reach the screen match the CLAUDE.md hex values.
-  uGain: { value: 0.42 },
+  uGain: { value: LOOK_BLENDER ? 1.0 : 0.42 },
 };
 
 export const SKY_GLSL = /* glsl */ `
@@ -46,6 +97,8 @@ uniform vec3 uMoonDir;
 uniform vec3 uMoonU;
 uniform vec3 uMoonV;
 uniform vec3 uMoonColor;
+uniform sampler2D uMoonTex;
+uniform float uMoonTexOn;
 uniform float uLift;
 uniform float uGain;
 
@@ -53,11 +106,11 @@ uniform float uGain;
 // a little brighter toward the moon.
 vec3 skyBase(vec3 d) {
   float h = d.y;
-  vec3 c = mix(uViolet, uGlow, smoothstep(-0.02, 0.07, h));
-  c = mix(c, uMid, smoothstep(0.06, 0.34, h));
-  c = mix(c, uZenith, smoothstep(0.3, 0.95, h));
+  vec3 c = mix(uViolet, uGlow, smoothstep(${LOOK_BLENDER ? '-0.01, 0.03' : '-0.02, 0.07'}, h));
+  c = mix(c, uMid, smoothstep(${LOOK_BLENDER ? '0.025, 0.2' : '0.06, 0.34'}, h));
+  c = mix(c, uZenith, smoothstep(${LOOK_BLENDER ? '0.18, 0.8' : '0.3, 0.95'}, h));
   float m = max(dot(d, uMoonDir), 0.0);
-  c += uGlow * (0.22 * pow(m, 8.0) + 0.06 * pow(m, 2.0));
+  c += uGlow * (0.22 * pow(m, 8.0) + 0.06 * pow(m, 2.0)) * ${LOOK_BLENDER ? '0.45' : '1.0'};
   return (c + uLift * uGlow * 0.35) * uGain;
 }
 
@@ -70,14 +123,29 @@ vec3 moon(vec3 d) {
               + smoothstep(0.32, 0.0, length(q - vec2(0.25, -0.12))) * 0.8
               + smoothstep(0.22, 0.0, length(q - vec2(0.05, 0.45))) * 0.6;
   float mc = max(m, 0.0);
-  float halo = (pow(mc, 900.0) * 0.5 + pow(mc, 90.0) * 0.16) * uGain * 1.6;
+  float halo = (pow(mc, 900.0) * 0.45 + pow(mc, 90.0) * 0.14) * uGain * ${LOOK_BLENDER ? '0.75' : '1.6'};
+  vec3 analytic = uMoonColor * disc * (0.95 - 0.25 * maria);
+  // Textured disc: the baked image spans q = -1..1 (the sphere touches its edges);
+  // its alpha is the antialiased limb. Kept mid-range so the tone mapper does
+  // not flatten the maria and craters to white.
+  // Fixed mip level: no derivatives, so it is also safe where this runs inside a
+  // loop (the water's reflection; D3D warned "gradient instruction in a loop").
+  vec4 tex = textureLod(uMoonTex, clamp(q * 0.5 + 0.5, 0.0, 1.0), 0.0);
+  vec3 textured = tex.rgb * tex.a * 0.78 * step(length(q), 1.02);
+  vec3 discCol = mix(analytic, textured, uMoonTexOn);
   // Disc stays just under the bloom threshold (renderer.js): tone mapping still
   // renders it near-white, but bloom never smears it across the sky.
-  return uMoonColor * min(disc * (0.95 - 0.25 * maria) + halo, 0.98);
+  return min(discCol + uMoonColor * halo, vec3(0.98));
 }
 
 vec3 skyColor(vec3 d) {
   return skyBase(d) + moon(d);
+}
+// What the water mirrors: the sky and a faint moon halo, but no hard moon disc
+// (a mirrored disc read as a white pool). The moon's reflection is drawn by the
+// water itself as narrow broken streaks (water.js moonPath / moonGlint).
+vec3 skyReflectColor(vec3 d) {
+  return skyBase(d); // no view-dependent moon halo either: it would follow the viewer
 }
 `;
 
@@ -131,6 +199,7 @@ function buildStarGeometry(count) {
 }
 
 const STAR_VERT = /* glsl */ `
+${MIRROR_GLSL}
 attribute vec3 aColor;
 attribute float aSize;
 attribute vec2 aTwinkle;
@@ -147,15 +216,21 @@ void main() {
   // Twilight: the bright horizon glow washes out low stars.
   float fade = smoothstep(0.05, 0.4, h);
   #ifdef MIRROR
-    // Reflection: flip below the water plane, soften straight below the camera.
-    p.y = -p.y;
-    fade *= 1.0 - 0.75 * smoothstep(0.35, 0.9, h);
+    // Reflection: a fixed spot on the pond (see mirrorOnWater); fades out
+    // beyond the far shore and straight below the viewpoint.
+    float far;
+    vec3 w = mirrorOnWater(p, far);
+    fade *= (1.0 - 0.75 * smoothstep(0.35, 0.9, h)) * (1.0 - smoothstep(55.0, 90.0, far));
   #endif
   float tw = 1.0 - uTwinkle + uTwinkle * (0.5 + 0.5 * sin(uTime * aTwinkle.y + aTwinkle.x));
   vAlpha = tw * fade * uIntensity;
   vColor = aColor;
   gl_PointSize = aSize * uPixelRatio;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #ifdef MIRROR
+    gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  #else
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #endif
 }
 `;
 
@@ -180,6 +255,8 @@ function starMaterial(mirror) {
       uTwinkle: { value: reducedMotion ? 0.12 : 0.35 },
       uIntensity: { value: mirror ? 0.35 : 1 },
       uRadius: { value: STAR_RADIUS },
+      uMirrorAnchor: mirrorAnchor,
+      uMirrorTime: mirrorTime,
     },
     defines: mirror ? { MIRROR: '' } : {},
     vertexShader: STAR_VERT,
@@ -213,7 +290,19 @@ void main() {
 
 // Draw order inside the opaque pass: dome, stars, water (-8, in water.js),
 // mirrored stars, then everything else at the default 0.
+let moonTexRequested = false;
+function loadMoonTexture() {
+  if (moonTexRequested) return;
+  moonTexRequested = true;
+  new TextureLoader().load(`${import.meta.env.BASE_URL}textures/moon.webp`, (tex) => {
+    tex.colorSpace = SRGBColorSpace;
+    skyUniforms.uMoonTex.value = tex;
+    skyUniforms.uMoonTexOn.value = 1;
+  }, undefined, () => console.warn('Moon texture failed to load; using the soft analytic moon.'));
+}
+
 export function createSky(scene, settings, { camera, renderer }) {
+  loadMoonTexture();
   const group = new Group();
   group.name = 'sky';
 
@@ -229,6 +318,7 @@ export function createSky(scene, settings, { camera, renderer }) {
   dome.name = 'skyDome';
   dome.renderOrder = -10;
   dome.frustumCulled = false;
+  dome.layers.enable(REFLECT_LAYER); // the moon and sky in the planar reflection
 
   const starGeo = buildStarGeometry(starCount(settings));
   const starMat = starMaterial(false);
@@ -252,7 +342,7 @@ export function createSky(scene, settings, { camera, renderer }) {
 
   return {
     update(dt, t) {
-      tA.value = t; tB.value = t;
+      tA.value = t; tB.value = t; mirrorTime.value = t;
       prA.value = prB.value = renderer.getPixelRatio();
       // The sky is "infinitely" far: keep it centred on the camera horizontally.
       group.position.x = camera.position.x;
@@ -286,11 +376,11 @@ const GLYPHS = {
 };
 const WORD = 'NAJMA';
 const LETTER_GAP = 0.34;
-// Placement on the sky (degrees). Left of and above the moon (az +14, el 17),
+// Placement on the sky (degrees). Left of and above the moon (az +14, el 15.5),
 // inside the start view on portrait phones (>= 64 deg wide) and landscape.
-const C_AZ_LEFT = -27;
-const C_DEG_PER_UNIT = 6.6;
-const C_EL_BASE = 16.5;
+const C_AZ_LEFT = -24.5;
+const C_DEG_PER_UNIT = 6.1; // NAJMA spans ~31 deg: with the moon it fits a tall phone (core/framing.js)
+const C_EL_BASE = 12.5; // clear of the top HUD buttons with the camera's slight down-tilt; above the hills
 const C_EL_PER_UNIT = 6.8;
 const C_RADIUS = SKY_RADIUS * 0.94;
 const RIBBON_HALF_WIDTH = 0.0036; // radians: ~0.4 deg wide line
@@ -351,6 +441,8 @@ function buildFigure(count) {
 }
 
 const CSTAR_VERT = /* glsl */ `
+${MIRROR_GLSL}
+varying float vMirrorFade;
 attribute float aLit;
 attribute float aKey;
 attribute float aPulse;
@@ -360,18 +452,26 @@ varying float vLit;
 varying float vPulse;
 void main() {
   vec3 p = position;
+  vMirrorFade = 1.0;
   #ifdef MIRROR
-    p.y = -p.y;
+    float far;
+    vec3 w = mirrorOnWater(p, far); // a fixed spot on the pond, not camera-relative
+    vMirrorFade = (1.0 - smoothstep(55.0, 90.0, far));
   #endif
   vLit = aLit;
   vPulse = aPulse;
   float base = mix(6.0, 9.0 + 5.0 * aKey, aLit) + 4.0 * uFinale * aLit;
   gl_PointSize = (base + aPulse * 22.0) * uPixelRatio;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #ifdef MIRROR
+    gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  #else
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #endif
 }
 `;
 
 const CSTAR_FRAG = /* glsl */ `
+varying float vMirrorFade;
 uniform vec3 uColor;
 uniform float uIntensity;
 uniform float uFinale;
@@ -382,7 +482,9 @@ void main() {
   float core = smoothstep(0.5, 0.0, d);
   float a = core * mix(0.45, 1.0, vLit) * uIntensity;
   #ifdef MIRROR
-    a *= vLit; // only lit stars reflect
+    // Unlit stars on the water are as legible as in the sky: dark water has no
+    // sky glow to compete with, but the image is smaller and broken by ripples.
+    a *= mix(1.6, 1.0, vLit) * vMirrorFade;
   #endif
   if (a < 0.003) discard;
   // Lit stars are HDR (they bloom); hints stay soft white.
@@ -394,6 +496,8 @@ void main() {
 `;
 
 const RIBBON_VERT = /* glsl */ `
+${MIRROR_GLSL}
+varying float vMirrorFade;
 attribute vec2 aUv;
 attribute float aProg;
 varying vec2 vUv;
@@ -402,12 +506,21 @@ void main() {
   vUv = aUv;
   vProg = aProg;
   vec3 p = position;
+  vMirrorFade = 1.0;
   #ifdef MIRROR
-    p.y = -p.y;
+    float far;
+    vec3 w = mirrorOnWater(p, far); // a fixed spot on the pond, not camera-relative
+    vMirrorFade = (1.0 - smoothstep(55.0, 90.0, far));
   #endif
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #ifdef MIRROR
+    gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+  #else
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+  #endif
 }
 `;
+
+const HINT = 0.26; // strength of the unlit NAJMA guide lines (sky; x3.6 on the water)
 
 const RIBBON_FRAG = /* glsl */ `
 uniform vec3 uColor;
@@ -415,12 +528,27 @@ uniform float uIntensity;
 uniform float uFinale;
 varying vec2 vUv;
 varying float vProg;
+varying float vMirrorFade;
+uniform float uPreview;  // opening: every line draws in at once (0..1)...
+uniform float uPreviewA; // ...at this strength, then fades back to the hints
+uniform float uHint;     // the unlit lines: a faint silver guide, so NAJMA (and its
+                         // reflection) can be read from the first view
 void main() {
-  if (vUv.x > vProg) discard;                       // draw-in
+  bool drawn = vUv.x <= vProg;                      // lit by a lantern (draw-in)
+  float pre = vUv.x <= uPreview ? uPreviewA : 0.0;
+  #ifdef MIRROR
+  float hint = uHint * 3.6;                         // dark water: thin foreshortened lines need more
+  #else
+  float hint = uHint;
+  #endif
+  float k = drawn ? 1.0 : max(pre, hint);
+  if (k < 0.002) discard;
   float edge = 1.0 - abs(vUv.y);
-  float a = edge * edge * (0.55 + 0.45 * uFinale) * uIntensity;
+  float a = edge * edge * (0.55 + 0.45 * uFinale) * uIntensity * vMirrorFade * k;
   float head = smoothstep(0.12, 0.0, vProg - vUv.x) * step(vProg, 0.999);
-  gl_FragColor = vec4(uColor * (0.9 + 0.9 * uFinale + head * 1.5), a);
+  vec3 gold = uColor * (0.9 + 0.9 * uFinale + head * 1.5);
+  vec3 col = drawn ? gold : mix(vec3(0.8, 0.86, 1.0), gold, clamp(pre / max(k, 1e-3), 0.0, 1.0));
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -476,9 +604,11 @@ export function createConstellation(scene, count, { camera, renderer }) {
   ribbonGeo.setIndex(rIdx);
 
   const color = new Color(1.45, 1.2, 0.72); // warm starlight gold (HDR)
-  const shared = { uColor: { value: color }, uFinale: { value: 0 }, uPixelRatio: { value: 1 } };
+  const shared = { uColor: { value: color }, uFinale: { value: 0 }, uPixelRatio: { value: 1 }, uMirrorAnchor: mirrorAnchor, uMirrorTime: mirrorTime,
+    uPreview: { value: 0 }, uPreviewA: { value: 0 }, uHint: { value: HINT } };
+  let previewT = -1; // s since preview() started; -1 = none
   const mk = (vert, frag, mirror) => new ShaderMaterial({
-    uniforms: { ...shared, uIntensity: { value: mirror ? 0.4 : 1 } },
+    uniforms: { ...shared, uIntensity: { value: mirror ? 0.55 : 1 } },
     vertexShader: vert,
     fragmentShader: frag,
     defines: mirror ? { MIRROR: '' } : {},
@@ -539,6 +669,11 @@ export function createConstellation(scene, count, { camera, renderer }) {
 
     setFinale(on) { finaleTarget = on ? 1 : 0; },
 
+    // Opening: NAJMA draws itself in the sky (and on the water), then fades back
+    // to the faint hint stars. end() stops it at once.
+    preview() { previewT = 0; shared.uHint.value = 0; }, // the guide appears as the drawing fades
+    endPreview() { previewT = -1; shared.uPreview.value = 0; shared.uPreviewA.value = 0; shared.uHint.value = HINT; },
+
     reset() {
       for (const s of state) { s.lit = false; s.t = 0; }
       litGroups = 0;
@@ -556,6 +691,15 @@ export function createConstellation(scene, count, { camera, renderer }) {
       shared.uPixelRatio.value = renderer.getPixelRatio();
       finale += (finaleTarget - finale) * (1 - Math.exp(-1.5 * dt));
       shared.uFinale.value = finale * (0.85 + 0.15 * Math.sin(t * 2.2));
+      if (previewT >= 0) {
+        previewT += dt;
+        const draw = Math.min(1, previewT / 1.6);
+        shared.uPreview.value = draw * draw * (3 - 2 * draw);
+        const fade = Math.max(0, Math.min(1, (previewT - 2.4) / 1.8));
+        shared.uPreviewA.value = 0.75 * (1 - fade * fade * (3 - 2 * fade));
+        shared.uHint.value = HINT * fade;
+        if (fade >= 1) { previewT = -1; shared.uPreview.value = 0; shared.uPreviewA.value = 0; shared.uHint.value = HINT; }
+      }
       if (!animating) return;
 
       let busy = false;

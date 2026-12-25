@@ -127,3 +127,19 @@ so the same code works locally and on Pages.
 Link previews (WhatsApp, LinkedIn, Slack) use `public/og-image.jpg` and the
 `og:` / `twitter:` tags in `index.html`. If you ever move the site to another
 URL, update the absolute URLs there.
+
+## Manage projects from `/admin/` (optional backend)
+
+The garden reads its projects from one place (`src/data/source.js`):
+- **Without a backend** (default): the bundled seed `src/data/projects.json`.
+- **With Supabase** configured: the `projects` table, published rows only, and
+  the private dashboard at `/admin/` (local: http://localhost:5173/admin/).
+
+Setup, SQL, security model and a verification checklist: **`supabase/README.md`**.
+Environment variables: copy `.env.example` to `.env.local` (git-ignored). Only the
+public anon key ever goes in a `VITE_` variable; never the service_role key.
+Owner details (name, bio, links) live in `src/data/owner.json`.
+
+### URL switches
+- `?look=classic`: the original look · `?comp=near`: nearer camera · `?boat=0`: no boat journey
+- `?reflect=1`: planar water reflection (high / medium tiers) · `?tier=high|medium|low`

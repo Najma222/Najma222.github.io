@@ -1,51 +1,83 @@
-// The lake's readable edge: a rising bank, a soft cyan waterline glow, stones and
-// reed clumps along the shore, and a distant ridge silhouetted on the horizon glow.
-// Counts scale with the quality tier.
+// The pond's readable edge: a terrain whose height comes from the distance to
+// the shoreline (world/pond.js), so the waterline is one seamless curve around
+// the pond and the island; a soft cyan waterline glow; stones and moss (the
+// plants are the Blender kit, world/gardenLife.js)
+// along the shore; and a distant ridge silhouetted on the horizon glow.
+// Counts and terrain density scale with the quality tier.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, ConeGeometry,
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color,
   DodecahedronGeometry, DoubleSide, InstancedMesh, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, Object3D, Group,
 } from 'three';
-import { LAKE_RADIUS } from './water.js';
 import { mulberry32 } from './sky.js';
+import { PAVILION_FLOOR_Y } from './lanternSupports.js';
+import { REFLECT_LAYER } from './layers.js';
+import { LOOK_BLENDER } from '../core/look.js';
+import {
+  ISLAND, POND_CENTRE, POND_REACH, SHORE_POINTS, OUTER_SHORE_COUNT, navDist, waterDist,
+  BRIDGE, ZIGZAG, PIER,
+} from './pond.js';
 
-const BANK_WIDTH = 40;
 const RIDGE_RADIUS = 104;
+const TERRAIN_REACH = 88; // from the pond centre; stays inside the ridge
 
-// Irregular, deterministic shoreline radius at angle a.
-export function shoreRadius(a) {
-  return LAKE_RADIUS + 1.1 * Math.sin(3 * a + 1.0) + 0.7 * Math.sin(7 * a + 2.0) + 0.35 * Math.sin(13 * a);
+// Height of the ground at a point `s` metres onto land (negative: under water).
+function groundHeight(x, z, s) {
+  if (s <= 0) return Math.max(-1.6, s * 0.4) - 0.05;
+  const swell = 0.25 * Math.sin(x * 0.31 + z * 0.17) * Math.sin(z * 0.27 - x * 0.13);
+  let h = 0.04 + 2.2 * Math.min(1, s / 12) ** 1.4 + swell * Math.min(1, s / 4);
+  // The island is a low mound with a flat top where the pavilion stands.
+  const di = Math.hypot(x - ISLAND.x, z - ISLAND.z) / ISLAND.r;
+  if (di < 1) {
+    h += 0.9 * (1 - di * di);
+    const t = Math.min(1, Math.max(0, (0.78 - di) / 0.12)); // 1 inside the pavilion's footprint
+    h += (PAVILION_FLOOR_Y - 0.02 - h) * t * t * (3 - 2 * t);
+  }
+  return h;
 }
 
-const SEG = 160; // around the lake
+// Terrain height at (x, z) (for things planted on the bank).
+export function groundAt(x, z) {
+  return groundHeight(x, z, -waterDist(x, z));
+}
 
-function bankGeometry() {
-  const rows = [0, 0.6, 2, 5, 10, 20, BANK_WIDTH]; // metres from the waterline
-  const pos = new Float32Array((SEG + 1) * rows.length * 3);
-  const col = new Float32Array((SEG + 1) * rows.length * 3);
-  const sand = new Color(0x9aa6d6);
-  const grass = new Color(0x4a5a96);
+// Polar grid around the pond centre: dense rings where the shoreline runs,
+// sparse toward the far hills.
+function terrainGeometry(segments) {
+  // Dense from r = 4: the lantern islets and promontories sit in that band too.
+  const rings = [0, 2];
+  for (let r = 4; r <= POND_REACH + 3.5; r += 0.8) rings.push(r);
+  for (const r of [POND_REACH + 6, POND_REACH + 10, 46, 56, 70, TERRAIN_REACH]) {
+    if (r > rings[rings.length - 1] + 1) rings.push(r);
+  }
+  const R = rings.length;
+  const pos = new Float32Array((segments + 1) * R * 3);
+  const col = new Float32Array((segments + 1) * R * 3);
+  // ?look=blender: dark earth and moss (Blender's banks are nearly black; the
+  // moonlight and the lanterns model them).
+  const wet = new Color(LOOK_BLENDER ? 0x2a2e38 : 0x6f7aa8);
+  const sand = new Color(LOOK_BLENDER ? 0x3c3d48 : 0x9aa6d6);
+  const grass = new Color(LOOK_BLENDER ? 0x2a3a3a : 0x4a5a96);
   const c = new Color();
-  const rand = mulberry32(0xba4c);
   let k = 0;
-  for (let i = 0; i <= SEG; i++) {
-    const a = (i / SEG) * Math.PI * 2;
-    const edge = shoreRadius(a) - 0.4;
-    for (let j = 0; j < rows.length; j++) {
-      const d = rows[j];
-      const r = edge + d;
-      const rise = d === 0 ? 0.04 : 0.04 + 2.2 * Math.min(1, d / 12) ** 1.4 + (d > 3 ? (rand() - 0.5) * 0.5 : 0);
-      pos[k * 3] = Math.cos(a) * r;
-      pos[k * 3 + 1] = rise;
-      pos[k * 3 + 2] = Math.sin(a) * r;
-      c.copy(sand).lerp(grass, Math.min(1, d / 4));
+  for (let i = 0; i <= segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    for (let j = 0; j < R; j++) {
+      const x = POND_CENTRE.x + ca * rings[j];
+      const z = POND_CENTRE.z + sa * rings[j];
+      const s = -waterDist(x, z); // metres onto land
+      pos[k * 3] = x;
+      pos[k * 3 + 1] = groundHeight(x, z, s);
+      pos[k * 3 + 2] = z;
+      if (s < 0.5) c.copy(wet).lerp(sand, Math.max(0, (s + 0.5)));
+      else c.copy(sand).lerp(grass, Math.min(1, (s - 0.5) / 3.5));
       col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
       k++;
     }
   }
   const idx = [];
-  const R = rows.length;
-  for (let i = 0; i < SEG; i++) {
+  for (let i = 0; i < segments; i++) {
     for (let j = 0; j < R - 1; j++) {
       const a = i * R + j, b = (i + 1) * R + j;
       idx.push(a, b, a + 1, b, b + 1, a + 1); // counter-clockwise from above
@@ -59,38 +91,40 @@ function bankGeometry() {
   return geo;
 }
 
-// Additive strip at the waterline: black -> cyan -> black, so its edges are soft.
+// Additive strip at the waterline: black -> faint moonlit silver -> black, so its
+// edges are soft. Just enough to read the edge; no bright cyan pool rim.
+// One closed loop for the outer bank, one for the island.
 function glowGeometry() {
-  const offs = [-2.4, -0.45, 0.35];
+  const offs = [-1.2, -0.25, 0.3]; // along the outward normal (into the water is -)
   const bright = [0, 1, 0];
-  const cyan = new Color(0x4fd8e8).multiplyScalar(1.5); // HDR: blooms in Phase 2
-  const pos = new Float32Array((SEG + 1) * 3 * 3);
-  const col = new Float32Array((SEG + 1) * 3 * 3);
-  let k = 0;
-  for (let i = 0; i <= SEG; i++) {
-    const a = (i / SEG) * Math.PI * 2;
-    const edge = shoreRadius(a) - 0.4;
-    for (let j = 0; j < 3; j++) {
-      const r = edge + offs[j];
-      pos[k * 3] = Math.cos(a) * r;
-      pos[k * 3 + 1] = 0.05;
-      pos[k * 3 + 2] = Math.sin(a) * r;
-      col[k * 3] = cyan.r * bright[j];
-      col[k * 3 + 1] = cyan.g * bright[j];
-      col[k * 3 + 2] = cyan.b * bright[j];
-      k++;
-    }
-  }
+  const cyan = new Color(0xaab8e6).multiplyScalar(LOOK_BLENDER ? 0.1 : 0.28);
+  const loops = [
+    SHORE_POINTS.slice(0, OUTER_SHORE_COUNT),
+    SHORE_POINTS.slice(OUTER_SHORE_COUNT),
+  ];
+  const pos = [];
+  const col = [];
   const idx = [];
-  for (let i = 0; i < SEG; i++) {
-    for (let j = 0; j < 2; j++) {
-      const a = i * 3 + j, b = (i + 1) * 3 + j;
-      idx.push(a, b, a + 1, b, b + 1, a + 1);
+  for (const loop of loops) {
+    const base = pos.length / 3;
+    const n = loop.length;
+    for (let i = 0; i <= n; i++) {
+      const p = loop[i % n];
+      for (let j = 0; j < 3; j++) {
+        pos.push(p.x + p.nx * offs[j], 0.05, p.z + p.nz * offs[j]);
+        col.push(cyan.r * bright[j], cyan.g * bright[j], cyan.b * bright[j]);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < 2; j++) {
+        const a = base + i * 3 + j, b = base + (i + 1) * 3 + j;
+        idx.push(a, b, a + 1, b, b + 1, a + 1);
+      }
     }
   }
   const geo = new BufferGeometry();
-  geo.setAttribute('position', new BufferAttribute(pos, 3));
-  geo.setAttribute('color', new BufferAttribute(col, 3));
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  geo.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
   geo.setIndex(idx);
   return geo;
 }
@@ -116,15 +150,28 @@ function ridgeGeometry() {
   return geo;
 }
 
+// A shoreline spot for dressing, kept clear of the pier and bridge.
+function shoreSpot(rand) {
+  for (let tries = 0; tries < 12; tries++) {
+    // Outer bank most of the time, the island in proportion to its length.
+    const p = SHORE_POINTS[Math.floor(rand() * SHORE_POINTS.length)];
+    const wx = p.x - p.nx * 2.5, wz = p.z - p.nz * 2.5; // a little out on the water
+    if (navDist(wx, wz) < waterDist(wx, wz) - 0.05) continue; // near a pier / bridge
+    return p;
+  }
+  return SHORE_POINTS[0];
+}
+
 export function createShore(scene, settings) {
   const group = new Group();
   group.name = 'shore';
   const disposables = [];
   const keep = (...xs) => { disposables.push(...xs); return xs[0]; };
+  const s = settings.particleScale;
 
   const bank = new Mesh(
-    keep(bankGeometry()),
-    keep(new MeshLambertMaterial({ vertexColors: true, emissive: 0x161f45 })),
+    keep(terrainGeometry(s >= 1 ? 192 : s >= 0.5 ? 160 : 120)),
+    keep(new MeshLambertMaterial({ vertexColors: true, emissive: LOOK_BLENDER ? 0x020308 : 0x161f45 })),
   );
   bank.name = 'shoreBank';
 
@@ -132,68 +179,69 @@ export function createShore(scene, settings) {
     keep(glowGeometry()),
     keep(new MeshBasicMaterial({
       vertexColors: true, blending: AdditiveBlending, transparent: true,
-      depthWrite: false, fog: false,
+      depthWrite: false, fog: false, side: DoubleSide, // the two loops wind oppositely
     })),
   );
   glow.name = 'shoreGlow';
 
   const ridge = new Mesh(
     keep(ridgeGeometry()),
-    keep(new MeshBasicMaterial({ color: 0x2b3775, side: DoubleSide, fog: false })),
+    keep(new MeshBasicMaterial({ color: LOOK_BLENDER ? 0x10142a : 0x2b3775, side: DoubleSide, fog: false })),
   );
   ridge.name = 'ridge';
 
   group.add(bank, glow, ridge);
 
-  // Stones and reeds (instanced, one draw call each).
+  // Stones and moss (instanced, one draw call each).
   const rand = mulberry32(0x570e5);
   const tmp = new Object3D();
-  const s = settings.particleScale;
 
-  const stoneCount = Math.round(110 * s) + 20;
+  const stoneCount = Math.round(90 * s) + 18;
   const stones = new InstancedMesh(
     keep(new DodecahedronGeometry(1, 0)),
-    keep(new MeshLambertMaterial({ color: 0x8794c4, emissive: 0x1a2550, flatShading: true })),
+    keep(new MeshLambertMaterial(LOOK_BLENDER
+      ? { color: 0x6e7178, emissive: 0x020306, flatShading: true } // granite, as in Blender
+      : { color: 0x8794c4, emissive: 0x1a2550, flatShading: true })),
     stoneCount,
   );
   stones.name = 'stones';
   for (let i = 0; i < stoneCount; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = shoreRadius(a) - 0.6 + rand() * 1.8;
+    const p = shoreSpot(rand);
+    const off = -0.6 + rand() * 1.8; // a little in the water to a little up the bank
     const sc = 0.35 + rand() ** 2 * 1.0;
-    tmp.position.set(Math.cos(a) * r, 0.02, Math.sin(a) * r);
+    tmp.position.set(p.x + p.nx * off, 0.02, p.z + p.nz * off);
     tmp.rotation.set(rand() * 3, rand() * 3, rand() * 3);
     tmp.scale.set(sc * (0.9 + rand() * 0.6), sc * (0.4 + rand() * 0.35), sc * (0.9 + rand() * 0.6));
     tmp.updateMatrix();
     stones.setMatrixAt(i, tmp.matrix);
   }
 
-  const reedGeo = keep(new ConeGeometry(0.035, 1, 4, 1));
-  reedGeo.translate(0, 0.5, 0);
-  const clumps = Math.round(60 * s) + 12;
-  const perClump = 9;
-  const reeds = new InstancedMesh(
-    reedGeo,
-    keep(new MeshLambertMaterial({ color: 0x7fa3a8, emissive: 0x16303a })),
-    clumps * perClump,
-  );
-  reeds.name = 'reeds';
-  let ri = 0;
-  for (let c = 0; c < clumps; c++) {
-    const a = rand() * Math.PI * 2;
-    const r = shoreRadius(a) - 0.2 + rand() * 1.6;
-    const cx = Math.cos(a) * r, cz = Math.sin(a) * r;
-    for (let k = 0; k < perClump; k++) {
-      tmp.position.set(cx + (rand() - 0.5) * 1.1, 0, cz + (rand() - 0.5) * 1.1);
-      tmp.rotation.set((rand() - 0.5) * 0.35, rand() * 3, (rand() - 0.5) * 0.35);
-      const h = 1.1 + rand() * 1.8;
-      tmp.scale.set(1, h, 1);
-      tmp.updateMatrix();
-      reeds.setMatrixAt(ri++, tmp.matrix);
-    }
+  // Moss where stone meets water, gathered at the landings (bridge ends, the
+  // zigzag bridge's ends, the pier) so those joins read as grown-in. Grass, reeds
+  // and iris are the Blender plants in gardenLife.js.
+  const landings = [BRIDGE.start, BRIDGE.end, { x: ZIGZAG[0][0], z: ZIGZAG[0][1] },
+    { x: ZIGZAG[ZIGZAG.length - 1][0], z: ZIGZAG[ZIGZAG.length - 1][1] }, PIER.start];
+  const mossCount = Math.round(60 * s) + 16;
+  const moss = new InstancedMesh(stones.geometry, keep(new MeshLambertMaterial({
+    color: LOOK_BLENDER ? 0x3d5f5a : 0x5f8a86, emissive: 0x020504, flatShading: true,
+  })), mossCount);
+  moss.name = 'moss';
+  for (let i = 0; i < mossCount; i++) {
+    const L = i % 3 === 0 ? landings[i % landings.length] : null;
+    let x, z;
+    if (L) { const a = rand() * 6.28, r = 0.8 + rand() * 2; x = L.x + Math.cos(a) * r; z = L.z + Math.sin(a) * r; }
+    else { const p = shoreSpot(rand); const off = -0.2 + rand() * 1.4; x = p.x + p.nx * off; z = p.z + p.nz * off; }
+    const sc = 0.45 + rand() * 0.9;
+    tmp.position.set(x, Math.max(0, groundAt(x, z)) - 0.05, z);
+    tmp.rotation.set(0, rand() * 3, 0);
+    tmp.scale.set(sc * (1 + rand()), 0.08 + rand() * 0.08, sc * (0.8 + rand())); // low cushions
+    tmp.updateMatrix();
+    moss.setMatrixAt(i, tmp.matrix);
   }
 
-  group.add(stones, reeds);
+  group.add(stones, moss);
+  // Bank, ridge, stones and moss show in the planar reflection; not the glow line.
+  for (const o of [bank, ridge, stones, moss]) o.layers.enable(REFLECT_LAYER);
   scene.add(group);
 
   return {
@@ -201,7 +249,7 @@ export function createShore(scene, settings) {
     dispose() {
       scene.remove(group);
       stones.dispose();
-      reeds.dispose();
+      moss.dispose();
       for (const d of disposables) d.dispose();
     },
   };

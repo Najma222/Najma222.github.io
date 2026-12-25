@@ -3,7 +3,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-  workflow_dispatch:
+  workflow_dispatch:          # "Run workflow" = publish admin edits right away
+  schedule:
+    - cron: '17 3 * * *'      # daily: publishes admin edits and keeps Supabase awake
 
 permissions:
   contents: read
@@ -31,7 +33,16 @@ jobs:
             *.github.io) echo "VITE_BASE=/" >> "$GITHUB_ENV" ;;
             *) echo "VITE_BASE=/$REPO/" >> "$GITHUB_ENV" ;;
           esac
+      - run: npm run snapshot   # published projects from Supabase -> src/data/projects.json
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - run: npm run build
+        env:
+          # Public values only (Settings -> Secrets and variables -> Actions -> Variables).
+          # Unset = the site uses the bundled projects. NEVER add the service_role key.
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

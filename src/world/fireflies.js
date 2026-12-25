@@ -1,10 +1,13 @@
-// Fireflies near the shore and over the reeds. All motion runs in the vertex
+// Fireflies near the shore (bank and island) and over the reeds. All motion runs in the vertex
 // shader from a fixed buffer (no per-frame CPU work or uploads). Count scales
 // with the tier, and halves with reduced motion (which also slows them).
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMaterial } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { mulberry32 } from './sky.js';
-import { shoreRadius } from './shore.js';
+import { POND_CENTRE, POND_REACH, SHORE_POINTS, waterDist } from './pond.js';
+
+// Opening: fireflies fade in (ui/openingShow.js). Shared, so a tier rebuild keeps it.
+export const firefliesFade = { value: 1 };
 
 const VERT = /* glsl */ `
 attribute vec4 aSeed; // phase, speed, wander radius, blink speed
@@ -22,28 +25,39 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+uniform float uFade;
 varying float vBlink;
 void main() {
-  float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * (0.25 + 0.75 * vBlink);
+  float a = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5)) * (0.25 + 0.75 * vBlink) * uFade;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(vec3(1.4, 1.6, 0.6) * (0.6 + vBlink), a);
+  gl_FragColor = vec4(vec3(1.6, 1.15, 0.45) * (0.6 + vBlink), a); // warm, not green
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
 export function createFireflies(scene, settings, renderer) {
-  const count = Math.round(90 * settings.particleScale * (reducedMotion ? 0.5 : 1));
+  const count = Math.round(60 * settings.particleScale * (reducedMotion ? 0.5 : 1));
   const rand = mulberry32(0xf12ef1);
   const pos = new Float32Array(count * 3);
   const seed = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    const a = rand() * Math.PI * 2;
-    // Most hug the waterline; a third drift out over the lake.
-    const r = rand() < 0.35 ? 8 + rand() * 26 : shoreRadius(a) - 4 + rand() * 6;
-    pos[i * 3] = Math.cos(a) * r;
+    // Most hug the waterline (the bank and the island); a third drift out over the pond.
+    let x, z;
+    if (rand() < 0.35) {
+      do {
+        x = POND_CENTRE.x + (rand() * 2 - 1) * POND_REACH;
+        z = POND_CENTRE.z + (rand() * 2 - 1) * POND_REACH;
+      } while (waterDist(x, z) < 3);
+    } else {
+      const p = SHORE_POINTS[Math.floor(rand() * SHORE_POINTS.length)];
+      const off = -4 + rand() * 6; // out over the water to up the bank
+      x = p.x + p.nx * off;
+      z = p.z + p.nz * off;
+    }
+    pos[i * 3] = x;
     pos[i * 3 + 1] = 0.6 + rand() * 2.4;
-    pos[i * 3 + 2] = Math.sin(a) * r;
+    pos[i * 3 + 2] = z;
     seed[i * 4] = rand() * 100;
     seed[i * 4 + 1] = (0.15 + rand() * 0.35) * (reducedMotion ? 0.4 : 1);
     seed[i * 4 + 2] = 0.4 + rand() * 1.6;
@@ -53,7 +67,7 @@ export function createFireflies(scene, settings, renderer) {
   geo.setAttribute('position', new BufferAttribute(pos, 3));
   geo.setAttribute('aSeed', new BufferAttribute(seed, 4));
   const mat = new ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uPixelRatio: { value: 1 }, uFade: firefliesFade },
     vertexShader: VERT,
     fragmentShader: FRAG,
     blending: AdditiveBlending,

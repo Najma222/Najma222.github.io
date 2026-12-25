@@ -91,6 +91,11 @@ export function openCard(project, { onClose, returnFocus } = {}) {
       title.tabIndex = -1;
 
       const body = el('div', 'card-body');
+      if (project.image) {
+        const img = el('img', 'card-img');
+        img.src = project.image; img.alt = `${project.title}: screenshot`; img.loading = 'lazy';
+        body.append(img);
+      }
       if (project.tagline) body.append(el('p', 'tagline', project.tagline));
       if (project.description) body.append(el('p', 'desc', project.description));
 
@@ -170,7 +175,7 @@ function contactLinks(owner, { emailAsButton = false, onSend } = {}) {
   return row;
 }
 
-// Lotus Shrine: About. Text comes from owner.bio in projects.json.
+// The Moon Pavilion: About. Text comes from src/data/owner.json (TODO lines are never shown).
 export function openAboutCard(owner, { onClose, returnFocus } = {}) {
   return openDialog({
     id: 'about-title',
@@ -179,13 +184,13 @@ export function openAboutCard(owner, { onClose, returnFocus } = {}) {
     onClose,
     returnFocus,
     build(card, head) {
-      head.prepend(el('p', 'badge badge-in-progress', 'Lotus Shrine · About'));
+      head.prepend(el('p', 'badge badge-in-progress', 'The Moon Pavilion · About'));
       const title = el('h2', '', owner.name);
       title.id = 'about-title';
       title.tabIndex = -1;
       const body = el('div', 'card-body');
       if (owner.tagline) body.append(el('p', 'tagline', owner.tagline));
-      const bio = Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : [];
+      const bio = (Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : []).filter((t) => t && !/^TODO/i.test(t));
       for (const para of bio) body.append(el('p', 'desc', para));
       if (owner.nameMeaning) body.append(el('p', 'note', owner.nameMeaning));
       body.append(contactLinks(owner));

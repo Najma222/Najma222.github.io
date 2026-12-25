@@ -10,6 +10,9 @@ import {
 import { reducedMotion } from '../core/quality.js';
 import { lakeLight } from '../world/water.js';
 import { makeGlowTexture } from '../world/glow.js';
+import { SPAWN } from '../world/pond.js';
+import { LOOK_BLENDER } from '../core/look.js';
+import { REFLECT_LAYER } from '../world/layers.js';
 
 export const HOVER_HEIGHT = 0.55;
 
@@ -25,6 +28,9 @@ const MAX_EMIT_PER_FRAME = 24;
 const CORE_COLOR = new Color(4.2, 4.0, 3.4);
 const HALO_COLOR = new Color(0.45, 0.85, 1.0);
 const LIGHT_COLOR = 0x9fefff;
+// ?look=blender: a quieter star (smaller glow, softer cool light on the garden).
+const HALO_OPACITY = LOOK_BLENDER ? 0.42 : 1;
+const LIGHT_BASE = LOOK_BLENDER ? 3 : 6;
 
 
 const TRAIL_VERT = /* glsl */ `
@@ -73,6 +79,11 @@ export function createStar(scene, settings) {
   halo.scale.setScalar(HALO_SIZE);
 
   const light = new PointLight(LIGHT_COLOR, 6, 14, 2);
+  // Blender look: every light is also on the reflection layer, so the mirrored
+  // render (?reflect=1) sees the same light set as the main view. A different set
+  // (6 lantern lights there, 7 here) made three.js compile a second shader for
+  // every lit material, each the first time it appeared in the mirror.
+  if (LOOK_BLENDER) light.layers.enable(REFLECT_LAYER);
 
   const orb = new Group(); // bobs; root carries the gameplay position
   orb.add(core, halo, light);
@@ -109,7 +120,7 @@ export function createStar(scene, settings) {
 
   // --- state (all reused; nothing is allocated per frame) ---
   const position = root.position; // gameplay position (x, z on the lake; y = hover)
-  position.set(0, HOVER_HEIGHT, 6);
+  position.set(SPAWN.x, HOVER_HEIGHT, SPAWN.z);
   const orbWorld = new Vector3();
   const lastEmit = new Vector3().copy(position);
   let trailCap = 0;
@@ -163,8 +174,8 @@ export function createStar(scene, settings) {
       const breathe = 1 + Math.sin(t * 2.3) * (reducedMotion ? 0.02 : 0.06);
       halo.scale.setScalar(HALO_SIZE * haloBoost * breathe * (1 + p * 2.2) * visible);
       core.scale.setScalar(Math.max(0.001, visible) * (1 + p * 0.5));
-      haloMat.opacity = visible;
-      light.intensity = (6 + p * 30) * visible;
+      haloMat.opacity = visible * HALO_OPACITY;
+      light.intensity = (LIGHT_BASE + p * 30) * visible;
 
       orb.getWorldPosition(orbWorld);
       lakeLight.uLightPos.value.copy(orbWorld);

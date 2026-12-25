@@ -2,9 +2,9 @@
 // step it down. Other modules read `quality.settings` and never guess on their own.
 
 export const TIERS = {
-  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  bloomScale: 1,   particleScale: 1 },
-  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  bloomScale: 0.6, particleScale: 0.6 },
-  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, bloomScale: 0,   particleScale: 0.35 },
+  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  bloomScale: 1,   particleScale: 1,    reflect: 0.5 },
+  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  bloomScale: 0.6, particleScale: 0.6,  reflect: 0.33 },
+  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, bloomScale: 0,   particleScale: 0.35, reflect: 0 },
 };
 
 const ORDER = ['high', 'medium', 'low'];
@@ -15,6 +15,14 @@ const MIN_FPS = { high: 50, medium: 40, low: 0 };
 const mq = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
 
 export const reducedMotion = mq('(prefers-reduced-motion: reduce)');
+
+// Planar water reflection is an EXPERIMENT: off unless the URL asks for it
+// (?reflect=1). It also works in the production build, for testing on phones.
+// When on, the tier's `reflect` sets its resolution (0 = never, e.g. low).
+export const reflectionSwitch = (() => {
+  const v = new URLSearchParams(location.search).get('reflect');
+  return v === '1' || v === 'on';
+})();
 
 export function isSmallScreen() {
   return Math.min(innerWidth, innerHeight) < 600;
@@ -40,15 +48,48 @@ export function onTierChange(fn) {
   listeners.push(fn);
 }
 
+// What the device can do, read once at startup: the GPU name (when the browser
+// tells it; Firefox and Safari round it), memory and CPU cores. Screen size alone
+// put weak laptops with big screens on "high".
+export function deviceProfile() {
+  let gpu = '';
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl2') || c.getContext('webgl');
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpu = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '');
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+    }
+  } catch { /* unknown */ }
+  const g = gpu.toLowerCase();
+  return {
+    gpu,
+    software: /swiftshader|llvmpipe|softpipe|software|basic render/.test(g),
+    // Dedicated or Apple-silicon GPUs; everything else counts as integrated / mobile.
+    strongGpu: /nvidia|geforce|rtx|quadro|radeon (rx|pro)|radeon\(tm\) rx|apple m\d|apple gpu/.test(g),
+    weakMobileGpu: /mali-[gt]?[1-7]\d\b|adreno \(tm\) [1-5]\d\d|adreno [1-5]\d\d|powervr|sgx/.test(g),
+    memory: navigator.deviceMemory || 0,           // GB, Chromium only (0 = unknown)
+    cores: navigator.hardwareConcurrency || 0,
+    coarse: mq('(pointer: coarse)'),
+  };
+}
+
 export function pickInitialTier() {
   const forced = new URLSearchParams(location.search).get('tier');
   if (TIERS[forced]) {
     quality.forced = true;
     return forced;
   }
-  const coarse = mq('(pointer: coarse)');
-  if (isSmallScreen()) return 'low';
-  if (innerWidth >= 1024 && !coarse) return 'high';
+  const d = deviceProfile();
+  quality.device = d;
+  // Clearly weak: software rendering, very little memory or very few cores.
+  if (d.software || (d.memory && d.memory <= 2) || (d.cores && d.cores <= 2) || d.weakMobileGpu) return 'low';
+  if (isSmallScreen()) return 'low'; // phones: the fps probe keeps it honest
+  if (d.coarse) return (d.memory && d.memory <= 4) ? 'low' : 'medium'; // tablets
+  // Laptops / desktops: "high" (bloom at full size, 4 waves) only with a strong GPU
+  // or plenty of memory and cores; integrated graphics start on medium.
+  if (innerWidth >= 1024 && (d.strongGpu || (!d.gpu && d.memory >= 8 && d.cores >= 8))) return 'high';
   return 'medium';
 }
 
@@ -62,8 +103,10 @@ export function starCount(settings) {
 }
 
 // Resolves with the average fps over `durationMs`, after a warm-up that skips
-// shader compilation. A long frame gap (tab hidden) restarts the measurement.
-export function probeFps(loop, { warmupMs = 400, durationMs = 1000 } = {}) {
+// shader compilation. A long frame gap (tab hidden) restarts the measurement, and
+// so does active() turning false (frames not really drawn: warm-up, fps cap).
+const always = () => true;
+export function probeFps(loop, { warmupMs = 400, durationMs = 1000, active = always } = {}) {
   return new Promise((resolve) => {
     let begin = performance.now() + warmupMs;
     let start = -1;
@@ -71,7 +114,7 @@ export function probeFps(loop, { warmupMs = 400, durationMs = 1000 } = {}) {
     let frames = 0;
     const remove = loop.add(() => {
       const now = performance.now();
-      if (prev && now - prev > 250) { start = -1; begin = now + warmupMs; }
+      if ((prev && now - prev > 250) || !active()) { start = -1; begin = now + warmupMs; }
       prev = now;
       if (now < begin) return;
       if (start < 0) { start = now; frames = 0; return; }
@@ -85,10 +128,10 @@ export function probeFps(loop, { warmupMs = 400, durationMs = 1000 } = {}) {
 }
 
 // Probe, and step down one tier at a time until the current tier holds up.
-export async function refineTier(loop) {
+export async function refineTier(loop, { active = always } = {}) {
   if (quality.forced) return;
   while (quality.tier !== 'low') {
-    const fps = await probeFps(loop);
+    const fps = await probeFps(loop, { active });
     quality.probeFps = Math.round(fps);
     console.info(`[quality] ${quality.tier}: ${quality.probeFps} fps`);
     if (fps >= MIN_FPS[quality.tier]) return;
@@ -99,7 +142,7 @@ export async function refineTier(loop) {
 // Runtime guard (CLAUDE.md): if fps stays under `floor` for `seconds` consecutive
 // seconds, drop one tier. Never upgrades. Measures real time; a long gap
 // (hidden tab, list view open) restarts the count.
-export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2 } = {}) {
+export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2, active = always } = {}) {
   let start = 0;
   let prev = 0;
   let frames = 0;
@@ -107,7 +150,7 @@ export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2 } = {
   let grace = graceSeconds;
   return loop.add(() => {
     const now = performance.now();
-    if (!prev || now - prev > 250) { start = now; frames = 0; low = 0; }
+    if (!prev || now - prev > 250 || !active()) { start = now; frames = 0; low = 0; prev = 0; return; }
     prev = now;
     frames++;
     if (now - start < 1000) return;

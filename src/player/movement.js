@@ -3,17 +3,18 @@
 //   - keyboard: WASD / arrow keys (camera-relative; the camera always faces -z)
 //   - click or tap on the water: glide there
 //   - hold and drag (touch or mouse): the star keeps chasing the pointer
-// The lake edge pushes back softly instead of acting as a wall.
+// The pond edge (and the pier / bridge footprints: no gliding under them)
+// pushes back softly instead of acting as a wall.
 // Pointer Events only. Nothing is allocated in update().
 import { Plane, Raycaster, Vector2, Vector3 } from 'three';
-import { shoreRadius } from '../world/shore.js';
+import { navDist, navNormal, clampToWater, NAV_MARGIN } from '../world/pond.js';
 import { spawnRipple } from '../world/water.js';
 
 const MAX_SPEED = 9.5;        // units / second
 const ACCEL = 6.5;            // easing rates (1/s): higher = snappier
 const DECEL = 3.6;
 const ARRIVE_GAIN = 3.2;      // slows down only in the last few units
-const EDGE_MARGIN = 2.2;      // stay this far inside the shoreline
+const EDGE_MARGIN = NAV_MARGIN; // stay this far inside the shoreline
 const EDGE_ZONE = 3.5;        // push-back ramps up over this distance
 const RIPPLE_SPACING = 1.6;   // units travelled between ripples
 const MIN_RIPPLE_SPEED = 0.8;
@@ -35,11 +36,11 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
   let onArrive = null;        // called once when a glideTo() target is reached
   const keys = { up: false, down: false, left: false, right: false };
 
+  const edgeN = { x: 0, z: 0 }; // reused: direction into open water
+
   // Keep a point inside the soft boundary.
   function clampInside(v, extra = 0) {
-    const r = Math.hypot(v.x, v.z);
-    const lim = shoreRadius(Math.atan2(v.z, v.x)) - EDGE_MARGIN - extra;
-    if (r > lim) { v.x *= lim / r; v.z *= lim / r; }
+    clampToWater(v, EDGE_MARGIN + extra);
   }
 
   // --- keyboard ---
@@ -128,6 +129,8 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
     },
 
     stop() { hasTarget = false; onArrive = null; speedCap = MAX_SPEED; releaseAll(); },
+    // True while a glideTo() trip is still under way.
+    get gliding() { return hasTarget; },
 
     update(dt) {
       if (!star.controlEnabled) return;
@@ -164,12 +167,11 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
       vel.z += (desired.z - vel.z) * k;
 
       // 3. Soft shore: a growing inward push near the edge, and outward speed bleeds off.
-      const r = Math.hypot(p.x, p.z);
-      if (r > 0.001) {
-        const lim = shoreRadius(Math.atan2(p.z, p.x)) - EDGE_MARGIN;
-        const over = r - (lim - EDGE_ZONE);
+      {
+        const over = EDGE_MARGIN + EDGE_ZONE - navDist(p.x, p.z);
         if (over > 0) {
-          const nx = p.x / r, nz = p.z / r;
+          navNormal(p.x, p.z, edgeN);
+          const nx = -edgeN.x, nz = -edgeN.z; // outward, toward the shore
           const out = vel.x * nx + vel.z * nz;
           const t = Math.min(1, over / EDGE_ZONE);
           if (out > 0) { vel.x -= nx * out * t * 0.9; vel.z -= nz * out * t * 0.9; }

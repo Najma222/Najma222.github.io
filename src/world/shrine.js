@@ -1,13 +1,16 @@
-// Lotus Shrine (About zone): a floating stone dais with lotus petals and a
-// glowing heart, right beside the spawn point.
+// About zone, at the island pavilion (built by world/garden.js). The star
+// stops at ABOUT_POS, in front of it. Until the garden kit has loaded (or if it
+// fails), a floating lotus dais marks the spot instead; usePavilion() swaps it.
 import {
   AdditiveBlending, Color, CylinderGeometry, Group, InstancedMesh, Mesh,
   MeshLambertMaterial, Object3D, Sphere, SphereGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import { reducedMotion } from '../core/quality.js';
 import { makeGlowTexture } from './glow.js';
+import { ABOUT_POS, PAVILION } from './pond.js';
+import { PAVILION_FLOOR_Y } from './lanternSupports.js';
 
-export const SHRINE_POS = new Vector3(-5, 0, 1.5); // just left of the spawn (0, 6)
+export const SHRINE_POS = new Vector3(ABOUT_POS.x, 0, ABOUT_POS.z);
 
 export function createShrine(scene) {
   const group = new Group();
@@ -54,12 +57,20 @@ export function createShrine(scene) {
   group.add(base, petals, heart, glow);
   scene.add(group);
 
+  const hit = new Sphere(new Vector3(SHRINE_POS.x, 0.6, SHRINE_POS.z), 2.2);
   return {
     group,
     position: SHRINE_POS,
     radius: 3.4,
-    hit: new Sphere(new Vector3(SHRINE_POS.x, 0.6, SHRINE_POS.z), 2.2),
+    hit,
+    // The pavilion is now the About landmark: hide the dais, tap the pavilion.
+    usePavilion() {
+      group.visible = false;
+      hit.center.set(PAVILION.x, PAVILION_FLOOR_Y + 2.6, PAVILION.z);
+      hit.radius = 3.4;
+    },
     update(dt, t) {
+      if (!group.visible) return;
       const s = reducedMotion ? 0.02 : 0.06;
       group.position.y = Math.sin(t * 0.8) * s;
       glow.scale.setScalar(2.6 + Math.sin(t * 1.7) * 0.25);

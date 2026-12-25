@@ -12,6 +12,7 @@ const STATUS = {
 function projectItem(p) {
   const li = el('li');
   const art = el('article');
+  if (p.image) { const img = el('img', 'list-img'); img.src = p.image; img.alt = ''; img.loading = 'lazy'; art.append(img); }
   art.append(el('h3', '', p.title));
   if (p.tagline) art.append(el('p', 'tagline', p.tagline));
   if (p.description) art.append(el('p', '', p.description));
@@ -58,7 +59,7 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
   title.tabIndex = -1;
   inner.append(title, el('p', 'sub', owner.tagline));
   if (owner.nameMeaning) inner.append(el('p', 'meaning', owner.nameMeaning));
-  const bio = Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : [];
+  const bio = (Array.isArray(owner.bio) ? owner.bio : owner.bio ? [owner.bio] : []).filter((t) => t && !/^TODO/i.test(t));
   for (const para of bio) inner.append(el('p', 'bio', para));
 
   const projSec = el('section');

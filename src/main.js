@@ -1,32 +1,59 @@
 // Entry: pick a quality tier, boot the scene, or fall back to the plain list.
-import { Color, Vector3 } from 'three';
-import projects from './data/projects.json';
+import { Color, DefaultLoadingManager, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { loadPortfolio } from './data/source.js';
+
+// { owner, projects }: filled by loadPortfolio() before the garden boots.
+let projects = { owner: null, projects: [] };
+let loadError = null;
 import './style.css';
 import { createRenderer } from './core/renderer.js';
 import { createLoop } from './core/loop.js';
-import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps } from './core/quality.js';
+import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps, reflectionSwitch } from './core/quality.js';
+import { createReflection } from './world/reflection.js';
 import { applyStartFraming } from './core/framing.js';
-import { getBrightness, cycleBrightness, onBrightnessChange } from './core/brightness.js';
-import { createSky, skyUniforms } from './world/sky.js';
+import { getBrightness, setBrightness, onBrightnessChange, BRIGHTNESS_STEPS } from './core/brightness.js';
+import { createSky, skyUniforms, mirrorAnchor } from './world/sky.js';
 import { createWater } from './world/water.js';
 import { createShore } from './world/shore.js';
 import { createLighting } from './world/lighting.js';
-import { createStar } from './player/star.js';
+import { createRidges } from './world/ridges.js';
+import { BOAT_PROTO, LOOK_BLENDER } from './core/look.js';
+import { createBoatJourney } from './player/boatJourney.js';
+import { createStar, HOVER_HEIGHT } from './player/star.js';
 import { playIntro } from './player/intro.js';
 import { createMovement } from './player/movement.js';
-import { createFollowCam } from './player/followCam.js';
+import { createFollowCam, BEHIND, ABOVE, LOOK_AHEAD, LOOK_UP } from './player/followCam.js';
+import { SPAWN } from './world/pond.js';
 import { createLanterns } from './world/lanterns.js';
 import { openCard, openFinaleCard, openAboutCard, openContactCard, isCardOpen, closeCard } from './ui/cards.js';
 import { createShrine } from './world/shrine.js';
 import { createPier } from './world/pier.js';
 import { createHud } from './ui/hud.js';
 import { createChimes } from './audio/chimes.js';
-import { createFireflies } from './world/fireflies.js';
+import { createFireflies, firefliesFade } from './world/fireflies.js';
+import { playOpeningShow } from './ui/openingShow.js';
+import { createLotus } from './world/lotus.js';
+import { createGarden } from './world/garden.js';
+import { createGardenLife } from './world/gardenLife.js';
 import { spawnRipple } from './world/water.js';
 import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
+import { createLoader } from './ui/loader.js';
+
+// ?perf=1: time each boot stage (console + window.__perf), to find slow starts.
+const PERF = new URLSearchParams(location.search).has('perf');
+const perfLog = [];
+let perfT = performance.now();
+function perf(label) {
+  if (!PERF) return;
+  const n = performance.now();
+  perfLog.push(`${label} +${Math.round(n - perfT)}ms (t=${Math.round(n)})`);
+  console.info('[perf]', perfLog[perfLog.length - 1]);
+  perfT = n;
+}
+if (PERF) window.__perf = perfLog;
 
 const app = document.getElementById('app');
 const ui = document.getElementById('ui');
@@ -41,19 +68,26 @@ function webglAvailable() {
 }
 
 function showFallback(notice) {
+  document.getElementById('loader')?.remove();
   app.replaceChildren();
   ui.replaceChildren();
-  showListView(ui, projects, { notice });
+  showListView(ui, projects, { notice: [notice, loadError].filter(Boolean).join(' ') });
 }
 
 function boot() {
   setTier(pickInitialTier());
 
+  perf('boot start');
   const ctx = createRenderer(app, quality.settings, { antialias: quality.tier !== 'low' });
+  perf('renderer');
 
   // Start view (used by the intro); after it, the follow cam owns the camera.
-  const camBase = new Vector3(0, 2.6, 14);
-  const look = new Vector3(0, 5, -40);
+  // Same offsets as the follow cam, around the spawn (star at (0, hover, 6)).
+  const camBase = new Vector3(SPAWN.x, HOVER_HEIGHT + ABOVE, SPAWN.z + BEHIND);
+  const look = new Vector3(SPAWN.x, HOVER_HEIGHT + LOOK_UP, SPAWN.z - LOOK_AHEAD);
+  // Sky reflections (moon column, stars, NAJMA) are laid out on the pond as seen
+  // from the start view, then stay put in world space (sky.js mirrorOnWater).
+  mirrorAnchor.value.copy(camBase);
   let follow = null;
   ctx.onResize((w, h) => {
     if (!follow?.active) applyStartFraming(ctx.camera, w / h, camBase, look);
@@ -62,18 +96,55 @@ function boot() {
   // Prevent double-tap zoom / long-press menus / pull-to-refresh on the canvas.
   ctx.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-  const loop = createLoop(ctx.render);
+  // Drawing starts once the essential shaders are compiled (renderer.warmup, in
+  // slices): drawing first made the very first frame compile everything at once,
+  // which froze the tab for many seconds in Firefox. Models that arrive later are
+  // warmed the same way before the first frame that shows them (watchingModels).
+  let drawing = false;
+  let loader = null;
+  let watchingModels = true;
+  let rewarming = false;
+  const loop = createLoop((dt) => {
+    if (!drawing) return;
+    if (watchingModels && !rewarming && ctx.hasUnwarmed()) {
+      rewarming = true; // the last frame stays on screen meanwhile
+      ctx.warmup().finally(() => { rewarming = false; });
+    }
+    if (rewarming) return;
+    ctx.render(dt);
+  });
   const lighting = createLighting(ctx.scene);
+  // ?look=blender: three layered distant ridges and low mist (Blender garden_v5).
+  if (LOOK_BLENDER) {
+    createRidges(ctx.scene);
+    document.documentElement.classList.add('look-blender');
+  }
 
+  let viewW = innerWidth;
+  let viewH = innerHeight;
   let world = null;
   function buildWorld() {
     if (world) world.dispose();
     const sky = createSky(ctx.scene, quality.settings, ctx);
-    const water = createWater(ctx.scene, quality.settings);
+    // Planar reflection: only with ?reflect=1, and only on tiers that allow it.
+    const reflection = reflectionSwitch && quality.settings.reflect > 0
+      ? createReflection(ctx.renderer, ctx.scene, ctx.camera, quality.settings.reflect) : null;
+    if (reflection) reflection.setSize(viewW, viewH);
+    perf('sky');
+    const water = createWater(ctx.scene, quality.settings, reflection);
+    perf('water');
     const shore = createShore(ctx.scene, quality.settings);
+    perf('shore');
     const fireflies = createFireflies(ctx.scene, quality.settings, ctx.renderer);
-    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); });
-    world = { dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); } };
+    const lotus = createLotus(ctx.scene, quality.settings);
+    // Cherry trees, drifting petals and mist (final polish).
+    const life = createGardenLife(ctx.scene, quality.settings, ctx.renderer);
+    perf('fireflies+lotus+life');
+    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); lotus.update(dt, t); life.update(dt, t); });
+    world = {
+      reflection,
+      dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); reflection?.dispose(); },
+    };
   }
   buildWorld();
 
@@ -81,6 +152,7 @@ function boot() {
   const star = createStar(ctx.scene, quality.settings);
   // --- lanterns + project cards ---
   const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
+  perf('star+lanterns');
   // Focus returns here when a card closes; not a Tab stop (steering keys work
   // anywhere), so the first Tab lands on "Skip the game".
   ctx.canvas.tabIndex = -1;
@@ -90,6 +162,8 @@ function boot() {
   let hudUi = null;
   let intro = null;
   let devNoCards = false;
+  let jumpingToLantern = false; // the last Jump-to went to a lantern (see the zone loop)
+  let journey = null;           // boat journey prototype (?boat=1)
   // Any card pauses steering; closing it gives control back.
   function showDialog(open) {
     if (isCardOpen()) return;
@@ -106,7 +180,67 @@ function boot() {
 
   // --- About (shrine) and Contact (pier) zones ---
   const shrine = createShrine(ctx.scene);
-  const pier = createPier(ctx.scene, lanterns.list.map((l) => ({ x: l.x, z: l.z })));
+  const pier = createPier(ctx.scene);
+  // Lantern supports, zigzag bridge, pavilion, stone lanterns (Blender garden kit).
+  const garden = createGarden(ctx.scene, lanterns.list, quality.settings);
+  garden.ready.then((ok) => { if (ok) shrine.usePavilion(); });
+  perf('shrine+pier+garden');
+  // The opening (index.html #loader): title + choices over the garden. Its static
+  // text is there for an instant first paint; the data is the truth.
+  const loaderEl = document.getElementById('loader');
+  if (loaderEl) firefliesFade.value = 0; // they arrive with the opening sequence
+  if (loaderEl) {
+    const role = String(projects.owner.tagline || '').split('·')[0].trim();
+    loaderEl.querySelector('.loader-kicker').textContent = [projects.owner.name, role || 'Portfolio'].join(' · ');
+  }
+  loader = createLoader(loaderEl, {
+    // Recovery: the plain list, if the garden is slow to appear.
+    onList() { loader?.reveal(); journey?.closeOpening?.(); openList({ onBack: closeList }); },
+  });
+  let markReady;
+  const gardenReady = new Promise((r) => { markReady = r; });
+  // The garden is drawn as soon as its essential shaders are compiled; models keep
+  // arriving after that (see watchingModels) and never hold the choices back.
+  let shown = false;
+  function showGarden() {
+    if (shown) return;
+    shown = true;
+    perf('first draw');
+    drawing = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      perf(`scene visible, programs ${ctx.renderer.info.programs?.length}`);
+      loader?.sceneVisible();
+      loader?.ready();
+      markReady();
+      startIntro(); // the star falls into the lake as the garden appears
+      // ...while fireflies, the lanterns, NAJMA and the boat come to life.
+      if (loader) playOpeningShow({ root: loaderEl, loop, lanterns, constellation, journey, fireflies: firefliesFade });
+      // The fps probe only counts frames that are really drawn.
+      refineTier(loop, { active: () => drawing && !rewarming })
+        .then(() => watchFps(loop, { active: () => drawing && !rewarming }));
+    }));
+  }
+  // Stop watching for new models a few seconds after the last one arrived (their
+  // parse and set-up run after the download), or after 45 s in any case.
+  const prevModelsDone = DefaultLoadingManager.onLoad;
+  DefaultLoadingManager.onLoad = () => {
+    prevModelsDone?.();
+    perf('all models loaded');
+    setTimeout(() => {
+      if (!watchingModels) return;
+      watchingModels = false;
+      // Hidden things (sparks, constellation, boat wake...) compile in idle moments,
+      // before anyone needs them.
+      ctx.warmup(null, { idle: true });
+    }, 4000);
+  };
+  setTimeout(() => { if (watchingModels) { watchingModels = false; ctx.warmup(null, { idle: true }); } }, 45000);
+  // The reveal: the text slides away, the shade fades, the camera eases in.
+  function revealGarden() {
+    loader?.reveal();
+    follow.rampIn();
+  }
+  gardenReady.then(() => { if (!journey) revealGarden(); });
   const wishTarget = new Vector3();
   const wishColor = new Color(0xf0b429);
   const zones = [
@@ -147,6 +281,7 @@ function boot() {
     },
   });
   follow = createFollowCam(ctx.camera, star);
+  if (loader) follow.holdWide(); // wide and pulled back behind the loading screen
 
   // Enter near a lit lantern reopens it (never automatically: no nagging).
   addEventListener('keydown', (e) => {
@@ -168,11 +303,13 @@ function boot() {
   const chimes = createChimes(); // silent until the user turns sound on
   lanterns.onIgnite((project, l) => {
     hudUi?.setProgress(lanterns.litCount, total);
+    hudUi?.setLit(lanterns.list.map((x) => x.lit));
     chimes.chime(lanterns.list.indexOf(l));
     spawnRipple(l.x, l.z, 1);
     star.pulse(0.5);
     // Let the ignition and spark play for a moment, then show the card.
-    setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
+    // While sailing, the journey presents the lantern in its own (non-modal) panel.
+    if (!journey?.sailing) setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
   });
   let finaleState = 'waiting'; // waiting -> pending -> playing -> done
   lanterns.onSparkArrive(() => {
@@ -188,8 +325,9 @@ function boot() {
     finaleState = 'waiting';
     for (const z of zones) { z.visited = false; z.inside = false; }
     hudUi?.setProgress(0, total);
+    hudUi?.setLit([]);
     follow.setTilt(0);
-    movement.glideTo(0, 6, { instant: true });
+    movement.glideTo(SPAWN.x, SPAWN.z, { instant: true });
     star.controlEnabled = true;
     ctx.canvas.focus({ preventScroll: true });
   }
@@ -217,6 +355,7 @@ function boot() {
 
   // Order matters: move, ignite, draw the star (trail), then the camera follows.
   loop.add((dt, t) => {
+    journey?.update(dt); // first: while sailing it owns the star's position
     movement.update(dt);
     lanterns.update(dt, t, star, ctx.renderer);
     star.update(dt, t, ctx.renderer);
@@ -225,14 +364,17 @@ function boot() {
     shrine.update(dt, t);
     pier.update(dt, t);
     // The finale waits for the last project card to be closed and the lines to finish.
-    if (finaleState === 'pending' && !isCardOpen() && constellation.complete) startFinale();
+    if (finaleState === 'pending' && !isCardOpen() && constellation.complete && !journey?.sailing) startFinale(); // after the boat journey
 
     // Zones open by themselves on the first approach only (then: tap / Enter / menu).
     const free = star.controlEnabled && !isCardOpen();
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
       const inside = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z) < z.obj.radius;
-      if (free && inside && !z.inside && !z.visited) openZone(z);
+      // Not while Jump-to is carrying the star to a lantern: the pavilion lantern
+      // sits behind the About zone, which would otherwise stop the trip short.
+      const jumping = jumpingToLantern && movement.gliding;
+      if (free && inside && !z.inside && !z.visited && !jumping) openZone(z);
       z.inside = inside;
     }
 
@@ -251,14 +393,19 @@ function boot() {
       if (movement.velocity.lengthSq() > 1) hudUi.hideHint();
     }
   });
-  let viewW = innerWidth;
-  let viewH = innerHeight;
-  ctx.onResize((w, h) => { viewW = w; viewH = h; });
+  // After the camera has moved this frame: render the planar reflection (if on).
+  loop.add(() => world?.reflection?.update());
+  ctx.onResize((w, h) => { viewW = w; viewH = h; world?.reflection?.setSize(w, h); });
 
   onTierChange((settings) => {
     ctx.applyQuality(settings);
     buildWorld();
     star.applyQuality(settings);
+    // New shaders: compile them in slices while the last frame stays on screen.
+    if (drawing) {
+      drawing = false;
+      ctx.warmup().finally(() => { drawing = true; });
+    }
   });
 
   const SKY_GAIN = skyUniforms.uGain.value; // calibrated base (sky.js)
@@ -275,34 +422,66 @@ function boot() {
   const title = el('div', 'title glass');
   title.append(el('h1', '', `✦ ${firstName}`), el('p', '', projects.owner.tagline));
 
-  const skip = el('button', 'btn skip', 'Skip the game — view as list');
+  const skip = el('button', 'btn skip');
   skip.type = 'button';
+  skip.setAttribute('aria-label', 'Skip the garden and view the portfolio as a list');
+  skip.append(el('span', 'label-long', 'Skip the game — view as list'), el('span', 'label-short', 'List view'));
 
-  const bright = el('button', 'btn brightness');
+  // Brightness: a bare sun icon; tapping it shows the three steps beside it.
+  const brightWrap = el('div', 'bright-wrap');
+  const bright = el('button', 'btn bare brightness');
   bright.type = 'button';
-  const sun = el('span', 'icon', '☀');
+  bright.setAttribute('aria-expanded', 'false');
+  bright.setAttribute('aria-controls', 'bright-menu');
+  const sun = el('span', 'icon sun-icon', '☀');
   sun.setAttribute('aria-hidden', 'true');
-  const brightValue = el('span');
-  bright.append(sun, el('span', 'label-long', 'Brightness:'), brightValue);
+  bright.append(sun);
+  const brightMenu = el('div', 'bright-menu');
+  brightMenu.id = 'bright-menu';
+  brightMenu.setAttribute('role', 'group');
+  brightMenu.setAttribute('aria-label', 'Brightness');
+  brightMenu.hidden = true;
+  const stepBtns = BRIGHTNESS_STEPS.map((st) => {
+    const b = el('button', 'btn bare bright-step', st.label);
+    b.type = 'button';
+    b.addEventListener('click', () => { setBrightness(st.id); closeBright(true); });
+    brightMenu.append(b);
+    return b;
+  });
+  brightWrap.append(bright, brightMenu);
+  function closeBright(refocus = false) {
+    if (brightMenu.hidden) return;
+    brightMenu.hidden = true;
+    bright.setAttribute('aria-expanded', 'false');
+    if (refocus) bright.focus();
+  }
+  bright.addEventListener('click', () => {
+    const open = brightMenu.hidden;
+    brightMenu.hidden = !open;
+    bright.setAttribute('aria-expanded', String(open));
+  });
+  brightWrap.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeBright(true); } });
+  addEventListener('pointerdown', (e) => { if (!brightWrap.contains(e.target)) closeBright(); });
   function renderBrightness(b) {
-    brightValue.textContent = b.label;
     bright.setAttribute('aria-label', `Brightness: ${b.label}. Press to change.`);
+    bright.title = `Brightness: ${b.label}`;
+    bright.dataset.level = b.id;
+    stepBtns.forEach((x, i) => x.setAttribute('aria-pressed', String(BRIGHTNESS_STEPS[i].id === b.id)));
   }
   renderBrightness(getBrightness());
-  bright.addEventListener('click', cycleBrightness);
   onBrightnessChange((b) => { applyBrightness(b); renderBrightness(b); });
 
   // Sound: off by default, one toggle, remembered only for this visit.
-  const sound = el('button', 'btn sound');
+  const sound = el('button', 'btn bare sound');
   sound.type = 'button';
-  const note = el('span', 'icon', '♪');
+  const note = el('span', 'icon music-icon', '♫');
   note.setAttribute('aria-hidden', 'true');
-  const soundValue = el('span', 'label-long');
-  sound.append(note, soundValue);
+  sound.append(note);
   function renderSound() {
-    soundValue.textContent = chimes.enabled ? 'Sound on' : 'Sound off';
+    sound.classList.toggle('is-muted', !chimes.enabled);
     sound.setAttribute('aria-pressed', String(chimes.enabled));
-    sound.setAttribute('aria-label', 'Sound');
+    sound.setAttribute('aria-label', chimes.enabled ? 'Music on (press to mute)' : 'Music off (press to play)');
+    sound.title = chimes.enabled ? 'Music on' : 'Music off';
   }
   renderSound();
   sound.addEventListener('click', async () => {
@@ -311,7 +490,7 @@ function boot() {
   });
 
   const topLeft = el('div', 'top-left');
-  topLeft.append(bright, sound);
+  topLeft.append(brightWrap, sound);
   const vignette = el('div', 'vignette');
   vignette.setAttribute('aria-hidden', 'true');
   ui.prepend(vignette);
@@ -321,23 +500,33 @@ function boot() {
   // Jump to: shrine, every project (in projects.json order), pier.
   const jumpTarget = new Vector3();
   const destinations = [
-    { kind: 'About', label: 'Lotus Shrine', zone: zones[0] },
-    ...lanterns.list.map((l) => ({ kind: 'Project', label: l.project.title, lantern: l })),
+    { kind: 'About', label: 'The Moon Pavilion', zone: zones[0] },
+    ...lanterns.list.map((l) => ({ kind: 'Project', label: l.project.title, lantern: l, color: l.project.color || 'gold' })),
     { kind: 'Contact', label: 'Wishing Pier', zone: zones[1] },
   ];
   hudUi = createHud(hud, {
     destinations,
     onJump(d) {
       intro?.skip(); // works even before the intro has finished
+      journey?.closeOpening(); // a choice was made: the title moment steps aside
+      // While sailing, Jump to sails the boat to that stop (the journey keeps going).
+      if (journey?.sailing) {
+        closeCard();
+        if (d.lantern) journey.goToLantern(lanterns.list.indexOf(d.lantern));
+        else journey.goToZone(d.zone === zones[0] ? 'about' : 'contact');
+        return;
+      }
       closeCard();
       let arrive;
       if (d.lantern) {
         const l = d.lantern;
-        // Stop just short of the lantern, on the lake side.
-        const r = Math.hypot(l.x, l.z) || 1;
-        jumpTarget.set(l.x - (l.x / r) * 1.6, 0, l.z - (l.z / r) * 1.6);
+        // Stop just short of the lantern, on the camera side (the camera faces -z),
+        // so it floats right ahead in the frame.
+        jumpTarget.set(l.x, 0, l.z + 2.2 * l.scale);
+        jumpingToLantern = true;
         arrive = () => { if (l.lit) showCard(l.project); }; // unlit ones ignite on arrival
       } else {
+        jumpingToLantern = false;
         jumpTarget.copy(d.zone.obj.position);
         arrive = () => openZone(d.zone);
       }
@@ -347,6 +536,88 @@ function boot() {
     },
   });
   hudUi.setProgress(0, total);
+
+  // Boat journey prototype: optional, never on unless ?boat=1.
+  if (BOAT_PROTO) {
+    const pickRay = new Raycaster();
+    const pickNdc = new Vector2();
+    const waterPlane = new Plane(new Vector3(0, 1, 0), 0);
+    const roamHit = new Vector3();
+    const owner = projects.owner;
+    journey = createBoatJourney({
+      scene: ctx.scene, canvas: ctx.canvas, camera: ctx.camera, star, follow, uiRoot: hud, isCardOpen,
+      lanternCount: lanterns.list.length,
+      // What each stop's panel says (all from projects.json).
+      describeStop(st) {
+        const bio = (owner.bio || []).filter((t) => t && !/^TODO/i.test(t));
+        if (st.lantern !== undefined) {
+          const p = lanterns.list[st.lantern]?.project;
+          if (!p) return { kicker: 'Lantern', title: 'Lantern' };
+          const links = [];
+          if (p.links?.demo) links.push({ label: 'Live demo', href: p.links.demo });
+          if (p.links?.repo) links.push({ label: 'Code', href: p.links.repo });
+          return {
+            kicker: p.category || 'Project', title: p.title, text: p.tagline, desc: p.description, note: p.note,
+            image: p.image, className: `glass-${p.color || 'gold'}`,
+            chips: (p.tech || []).filter((t) => t && t !== 'TODO').slice(0, 5), links,
+            detailsLabel: 'Details', onDetails: () => showCard(p),
+          };
+        }
+        if (st.zone === 'about') {
+          const links = [];
+          if (owner.github) links.push({ label: 'GitHub', href: owner.github });
+          if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
+          if (owner.resume) links.push({ label: 'Résumé', href: owner.resume });
+          return {
+            kicker: 'About · the Moon Pavilion', title: owner.name, text: owner.tagline, desc: bio[0] || owner.nameMeaning,
+            links, detailsLabel: 'About me', onDetails: () => { zones[0].visited = true; showDialog((o) => openAboutCard(owner, o)); },
+          };
+        }
+        const links = [];
+        if (owner.email) links.push({ label: 'Email me', href: `mailto:${owner.email}` });
+        if (owner.github) links.push({ label: 'GitHub', href: owner.github });
+        if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
+        return {
+          kicker: 'Contact · the Wishing Pier', title: 'Make a wish: say hello', text: owner.email || '',
+          desc: 'Thank you for sailing through the garden.', links,
+          detailsLabel: 'Send a wish', onDetails: () => openZone(zones[1]),
+        };
+      },
+      // The boat glides into a stop: light its lantern (sparks fly to NAJMA).
+      onArrive(st) {
+        if (st.lantern !== undefined) {
+          const l = lanterns.list[st.lantern];
+          if (l && !l.lit) lanterns.igniteIndex(st.lantern);
+        } else {
+          (st.zone === 'about' ? zones[0] : zones[1]).visited = true;
+        }
+      },
+      pickLantern(x, y) {
+        const r = ctx.canvas.getBoundingClientRect();
+        pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+        pickRay.setFromCamera(pickNdc, ctx.camera);
+        const l = lanterns.pick(pickRay.ray);
+        return l ? lanterns.list.indexOf(l) : -1;
+      },
+      // Tap on open water while sailing: off the boat, and glide to where they tapped.
+      onRoam(x, y) {
+        const r = ctx.canvas.getBoundingClientRect();
+        pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+        pickRay.setFromCamera(pickNdc, ctx.camera);
+        if (pickRay.ray.intersectPlane(waterPlane, roamHit)) { movement.glideTo(roamHit.x, roamHit.z); spawnRipple(roamHit.x, roamHit.z, 0.5); }
+        hudUi?.showHint();
+      },
+      onBoard() { intro?.skip(); hudUi?.hideHint(); hudUi?.closeMenu(); }, // the boat takes the camera at once
+      opening: loaderEl ? {
+        element: loaderEl,
+        actions: loaderEl.querySelector('.loader-actions'),
+        whenReady: gardenReady,
+        onClose: revealGarden,
+        onExplore: () => { intro?.skip(); hudUi?.showHint(); },
+      } : null,
+    });
+    if (import.meta.env.DEV || PERF) { window.__journey = journey; window.__camera = ctx.camera; window.__star = star; window.__movement = movement; window.__constellation = constellation; } // test hooks (dev, or ?perf=1)
+  }
 
   let list = null;
   function openList(opts = {}) {
@@ -397,14 +668,33 @@ function boot() {
     if (!list) loop.start();
   });
 
+  perf('boot end');
+  if (PERF) window.__ctx = ctx;
+  if (PERF) {
+    let n = 0, prev = 0;
+    loop.add(() => {
+      const now = performance.now(), gap = prev ? now - prev : 0; prev = now;
+      if (n < 6 || (gap > 250 && n < 60)) { n++; perf(`frame gap ${Math.round(gap)}ms, programs ${ctx.renderer.info.programs?.length}`); }
+    });
+  }
   loop.start();
-  refineTier(loop).then(() => watchFps(loop));
+  // Stage 1: compile what the first frame needs (sky, water, shore, the lanterns'
+  // procedural stand-ins...), in slices, then draw. Never wait long: after 8 s a
+  // recovery line offers the list; after 12 s the garden is drawn regardless.
+  Promise.race([
+    ctx.warmup((i, n) => loader?.compileProgress(i, n), { visibleOnly: true }),
+    new Promise((r) => setTimeout(r, 12000)),
+  ]).then(showGarden);
+  setTimeout(() => loader?.recover(), 8000);
+
+  function startIntro() {
+  if (intro) return;
   intro = playIntro({
-    star, camera: ctx.camera, loop, uiRoot: ui, look,
+    star, camera: ctx.camera, loop, uiRoot: ui, look, veil: !loader,
     lookStart: new Vector3(0, 22, -40),
     onDone() {
       follow.start(look);
-      hudUi.showHint();
+      if (!journey?.opening) hudUi.showHint(); // the opening offers the way in first
       // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.
       const g = import.meta.env.DEV && new URLSearchParams(location.search).get('glide');
       if (g) { const [x, z] = g.split(',').map(Number); movement.glideTo(x, z); }
@@ -415,10 +705,15 @@ function boot() {
         lanterns.list.forEach((_, i) => lanterns.igniteIndex(i));
       } else if (ig) lanterns.igniteIndex(Number(ig));
       // Dev-only: ?jump=N runs Jump-to destination N (0 = shrine, last = pier).
+      // Dev-only: ?lit=all shows every lantern lit (visual comparison; no sparks).
+      if (import.meta.env.DEV && new URLSearchParams(location.search).get('lit') === 'all') {
+        lanterns.list.forEach((_, i) => lanterns.devLight(i));
+      }
       const jp = import.meta.env.DEV && new URLSearchParams(location.search).get('jump');
       if (jp) hudUi.jumpTo(Number(jp));
     },
   });
+  }
 
   // Dev-only: ?clean hides the overlay (used to render the social preview image).
   if (import.meta.env.DEV && new URLSearchParams(location.search).has('clean')) ui.style.display = 'none';
@@ -428,13 +723,17 @@ function boot() {
   }
 }
 
-if (!webglAvailable()) {
-  showFallback('Your browser can’t show the 3D garden, so here is the plain version.');
-} else {
+loadPortfolio().then((data) => {
+  projects = { owner: data.owner, projects: data.projects };
+  loadError = data.error;
+  if (!webglAvailable()) {
+    showFallback('Your browser can’t show the 3D garden, so here is the plain version.');
+    return;
+  }
   try {
     boot();
   } catch (err) {
     console.error(err);
     showFallback('The 3D garden couldn’t start, so here is the plain version.');
   }
-}
+});

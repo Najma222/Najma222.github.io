@@ -125,8 +125,8 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .card .tagline{ color:var(--white); font-size:15px; line-height:1.45; }
 .card .desc{ color:var(--muted-on-glass); font-size:14px; line-height:1.55; margin-top:8px; }
 .card .note{ font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--cyan); margin-top:12px; }
-.card .chips{ list-style:none; display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
-.card .chips li{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--white);
+.card .chips, .boat-stop .chips{ list-style:none; display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.card .chips li, .boat-stop .chips li{ font-family:'JetBrains Mono',monospace; font-size:11px; color:var(--white);
   padding:4px 9px; border:1px solid rgba(240,180,41,.45); border-radius:999px; }
 .card-links{ display:flex; flex-wrap:wrap; gap:4px 18px; margin-top:10px; }
 .card-links a{ color:var(--cyan); min-height:44px; display:inline-flex; align-items:center;
@@ -183,3 +183,150 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
   background:radial-gradient(ellipse at 50% 45%, transparent 62%, rgba(10,12,40,.22) 100%); }
 #ui > .vignette{ pointer-events:none; }
 .sound[aria-pressed="true"] .icon{ color:var(--gold); }
+
+/* ?look=blender: project colours live in the UI (the lanterns are all warm). */
+.progress-dots, .jump-kind .pdot{ display:none; }
+.look-blender .progress-dots{ display:inline-flex; gap:5px; margin-right:9px; vertical-align:middle; }
+.look-blender .jump-kind .pdot{ display:inline-block; margin-right:6px; vertical-align:middle; }
+.pdot{ width:8px; height:8px; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; }
+.pdot.is-lit{ background:currentColor; box-shadow:0 0 6px currentColor; }
+.pdot-gold{ color:var(--gold); }
+.pdot-cyan{ color:var(--cyan); }
+.pdot-violet{ color:#b79cf0; }
+
+/* Boat journey prototype (?boat=1): start chip, progress rail, stop panel. */
+.boat-start{ position:fixed; left:50%; bottom:calc(148px + var(--safe-b)); transform:translateX(-50%);
+  display:flex; flex-direction:column; align-items:center; gap:4px; padding:8px 12px; text-align:center; }
+.boat-start[hidden], .boat-rail[hidden], .boat-leave[hidden], .boat-sailhint[hidden], .boat-stop[hidden]{ display:none; }
+.boat-take{ border-color:rgba(240,180,41,.55); color:var(--gold); }
+.boat-hint{ font-size:12px; color:var(--muted-on-glass); }
+.boat-rail{ position:fixed; right:calc(16px + var(--safe-r)); top:22%; height:52vh; width:24px; }
+.boat-rail::before{ content:''; position:absolute; left:11px; top:0; bottom:0; width:2px; background:rgba(245,245,250,.18); border-radius:2px; }
+.boat-rail-fill{ position:absolute; left:11px; top:0; width:2px; background:linear-gradient(var(--gold), #ffb85c); border-radius:2px; }
+.boat-dot{ position:absolute; left:0; width:24px; height:24px; margin-top:-12px; padding:0; border:0; background:none; cursor:pointer; }
+.boat-dot::after{ content:''; position:absolute; left:7px; top:7px; width:10px; height:10px; border-radius:50%;
+  border:1.5px solid rgba(245,245,250,.55); background:rgba(5,4,13,.7); box-sizing:border-box; transition:transform .25s, background .25s; }
+.boat-dot.is-done::after{ background:#ffb85c; border-color:#ffb85c; }
+.boat-dot.is-here::after{ transform:scale(1.35); box-shadow:0 0 8px #ffb85c; }
+.boat-dot:focus-visible{ outline:2px solid var(--gold); outline-offset:1px; border-radius:50%; }
+.boat-leave{ position:fixed; left:50%; bottom:calc(12px + var(--safe-b)); transform:translateX(-50%); }
+.boat-sailhint{ position:fixed; left:50%; bottom:calc(72px + var(--safe-b)); transform:translateX(-50%);
+  padding:6px 12px; font-size:12px; color:var(--white); animation:boatHint 2.4s ease-in-out infinite; }
+@keyframes boatHint{ 0%,100%{ opacity:.55; } 50%{ opacity:1; } }
+.boat-keyhint{ display:block; margin-top:3px; text-align:center; font-family:'JetBrains Mono', monospace; font-size:10.5px; letter-spacing:.04em; color:var(--muted-on-glass); }
+@media (pointer:coarse), (max-height:500px){ .boat-keyhint{ display:none; } }
+.boat-stop{ position:fixed; right:calc(56px + var(--safe-r)); top:50%; transform:translateY(-50%) translateX(12px);
+  width:min(320px, calc(100vw - 96px)); padding:14px 16px; opacity:0; transition:opacity .35s, transform .35s; }
+.boat-stop.show{ opacity:1; transform:translateY(-50%); }
+.boat-stop h2{ font-size:20px; margin:2px 0 6px; }
+.boat-stop-kicker{ font-family:'JetBrains Mono',monospace; font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--muted-on-glass); }
+.boat-stop-text{ font-size:14px; line-height:1.45; }
+.boat-stop .chips{ margin-top:8px; }
+.boat-stop-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+@media (prefers-reduced-motion: reduce){ .boat-stop, .boat-stop.show{ transition:none; } .boat-sailhint{ animation:none; } }
+/* Phones: the stop panel becomes a bottom sheet; the rail slims down. */
+@media (max-width:700px){
+  .boat-rail{ right:calc(4px + var(--safe-r)); top:24%; height:36vh; }
+  .boat-stop{ left:12px; right:12px; top:auto; bottom:calc(72px + var(--safe-b)); width:auto;
+    max-height:36dvh; overflow:auto; transform:translateY(12px); }
+  .boat-stop.show{ transform:none; }
+  .boat-leave{ left:auto; right:calc(12px + var(--safe-r)); bottom:auto; top:calc(124px + var(--safe-t)); transform:none; }
+  .boat-sailhint{ bottom:calc(84px + var(--safe-b)); }
+}
+
+/* ---------- Final UI: opening, journey panels, calmer chrome ---------- */
+.label-short{ display:none; }
+@media (max-width:560px){
+  .skip .label-long{ display:none; }
+  .skip .label-short{ display:inline; }
+  .btn{ padding:8px 12px; }
+}
+/* The opening: name, tagline, the way in. Centred in the sky above the pond. */
+.opening{ position:fixed; left:50%; top:clamp(70px, 16vh, 170px); transform:translate(-50%, 10px);
+  width:min(560px, calc(100vw - 32px)); text-align:center; display:grid; justify-items:center; gap:10px;
+  opacity:0; transition:opacity .9s ease, transform .9s ease; pointer-events:auto; }
+.opening.show{ opacity:1; transform:translate(-50%, 0); }
+.opening-kicker{ font:11px/1.4 'JetBrains Mono', monospace; letter-spacing:.32em; text-transform:uppercase; color:#ffcf8a; }
+.opening h1{ font-family:'Space Grotesk', sans-serif; font-weight:500; font-size:clamp(34px, 7vw, 60px); letter-spacing:.06em;
+  color:#f5f5fa; text-shadow:0 0 28px rgba(255,184,92,.28), 0 2px 18px rgba(5,4,13,.8); line-height:1.05; }
+.opening-tag{ font-size:clamp(13px, 2.2vw, 16px); color:#e3e5f0; text-shadow:0 1px 10px rgba(5,4,13,.9); }
+.opening-sub{ font-size:13px; color:var(--muted-on-glass, #b9bdd0); text-shadow:0 1px 10px rgba(5,4,13,.9); }
+.opening-actions{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:8px; }
+.btn-gold{ border-color:rgba(255,184,92,.75) !important; color:#1a1205 !important; background:linear-gradient(#ffcf8a, #ffb85c) !important; font-weight:500; }
+.opening-cue{ margin-top:14px; font:12px 'JetBrains Mono', monospace; letter-spacing:.14em; color:#ffcf8a; animation:cue 2.2s ease-in-out infinite; }
+.opening-cue::after{ content:' ↓'; }
+#loader .opening-cue::after{ content:none; }
+@keyframes cue{ 0%,100%{ opacity:.45; transform:translateY(0); } 50%{ opacity:1; transform:translateY(4px); } }
+.has-opening .title, .has-opening .hint, .is-sailing .title{ opacity:0; pointer-events:none; transition:opacity .5s; }
+.is-sailing .hint{ display:none; }
+/* Stop panel extras */
+.boat-stop-img{ width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; margin-bottom:10px; display:block; }
+.boat-stop-desc{ font-size:13px; line-height:1.5; color:var(--muted-on-glass, #b9bdd0); margin-top:6px;
+  display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.boat-stop-note{ font:11px 'JetBrains Mono', monospace; color:#ffcf8a; margin-top:6px; }
+.boat-stop-actions a.btn{ text-decoration:none; }
+@media (max-width:700px){
+  .opening{ top:clamp(84px, 14vh, 130px); }
+  .boat-stop-desc{ -webkit-line-clamp:2; }
+}
+@media (prefers-reduced-motion: reduce){ .opening, .opening.show{ transition:none; } .opening-cue{ animation:none; } }
+.card-img{ width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:8px; margin-bottom:10px; }
+.list-img{ width:100%; max-width:360px; aspect-ratio:16/9; object-fit:cover; border-radius:6px; margin-bottom:8px; display:block; }
+.opening{ touch-action:none; }
+
+/* Final: free-mode boat button (above Jump to), music icon, loader cue */
+.boat-start{ position:fixed; left:auto; right:calc(12px + var(--safe-r)); bottom:calc(72px + var(--safe-b)); transform:none;
+  padding:0; background:none; border:0; }
+.boat-take{ min-height:44px; }
+.music-icon{ font-size:17px; line-height:1; }
+.sound.is-muted .music-icon{ opacity:.55; text-decoration:line-through; text-decoration-thickness:2px; }
+/* While the loading / opening screen is up, only "view as list" sits above it (the
+   recruiter fast path); the rest of the HUD waits for the visitor's choice. */
+#ui{ z-index:51; }
+.has-opening .top-left, .has-opening .progress, .has-opening .jump, .has-opening .title,
+.has-opening .edge-arrow, .has-opening .hint{ visibility:hidden; }
+
+/* Stop panel: a small hide button (tapping the water also leaves the boat to roam). */
+.boat-stop{ padding-right:44px; }
+.boat-stop-close{ position:absolute; top:6px; right:6px; width:36px; height:36px; min-width:36px; border-radius:50%;
+  border:1px solid rgba(245,245,250,.25); background:rgba(5,4,13,.6); color:var(--white); font-size:14px; cursor:pointer; z-index:1; }
+.boat-stop-close:hover, .boat-stop-close:focus-visible{ border-color:var(--gold); color:var(--gold); outline:none; }
+@media (pointer:coarse){ .boat-stop-close{ width:44px; height:44px; top:2px; right:2px; } }
+
+/* Calmer HUD: only the name card and "Skip" keep glass boxes. The other controls
+   are bare icon + text, readable on the dark scene through a soft shadow halo
+   (no box, no backdrop blur: also cheaper to composite). Hit areas stay 44px. */
+.bare, .btn.bare{
+  background:none; border-color:transparent; box-shadow:none;
+  -webkit-backdrop-filter:none; backdrop-filter:none;
+  text-shadow:0 1px 2px rgba(2,3,10,.95), 0 0 10px rgba(2,3,10,.85);
+}
+.btn.bare:hover, .btn.bare[aria-expanded="true"]{ border-color:transparent; color:var(--gold); }
+.btn.bare:focus-visible{ border-color:transparent; }
+.btn.bare .icon{ font-size:20px; }
+.top-left{ gap:2px; align-items:flex-start; }
+.progress.bare{ padding:6px 4px; }
+.jump-toggle.bare{ padding:10px 8px; }
+
+/* Sun: tap to show Dim / Normal / Bright beside it. */
+.bright-wrap{ position:relative; display:flex; align-items:center; }
+.sun-icon{ transition:opacity .2s, transform .2s; }
+.brightness[data-level="dim"] .sun-icon{ opacity:.55; transform:scale(.85); }
+.brightness[data-level="bright"] .sun-icon{ color:var(--gold); text-shadow:0 0 10px rgba(240,180,41,.8); }
+.bright-menu{ display:flex; align-items:center; }
+.bright-menu[hidden]{ display:none; }
+.bright-step{ padding:8px 8px; font-size:11px; color:var(--muted-on-glass); }
+.bright-step[aria-pressed="true"]{ color:var(--gold); text-decoration:underline; text-underline-offset:4px; }
+.boat-leave.bare, .boat-take.bare{ font-size:12px; }
+/* Phones: the first-visit hint sits above the Boat / Jump buttons, and may wrap. */
+@media (max-width:700px){
+  .hint{ bottom:calc(128px + var(--safe-b)); white-space:normal; text-align:center; width:max-content; }
+}
+/* The opening's actions start at the text's edge (the older centred rule is for
+   the no-loader fallback). */
+#loader .opening-actions{ justify-content:flex-start; }
+@media (max-width:700px){
+  #loader .ld-enter, #loader .ld-free{ padding:12px 14px; white-space:nowrap; font-size:15px; }
+  #loader .opening-actions{ flex-wrap:nowrap; }
+}
+@media (max-width:359px){ #loader .opening-actions{ flex-wrap:wrap; } }
