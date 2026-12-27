@@ -1,4 +1,4 @@
-# Starfall Lantern Garden — Najma Lanka
+# Starfall Lantern Garden Portfolio 
 
 A 3D portfolio. You are a fallen star gliding over a moonlit lake. Every
 lantern you light is a project; each one sends a spark into the sky, and when
