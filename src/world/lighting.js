@@ -34,7 +34,31 @@ export function createLighting(scene) {
     scene.background = skyUniforms.uGlow.value.clone();
   }
 
+  // The opening's meteor lights the garden for a moment: the key light swings
+  // toward it, brightens and cools (f 0..1; dir = direction to the meteor).
+  // wake(f): the lake it struck glows, so light comes UP from the water: the
+  // hemisphere's ground colour (the light that reaches downward-facing surfaces:
+  // the undersides of the cherry limbs, the pavilion's eaves, the bridge) lifts
+  // toward silver with a touch of gold. No extra lights (no shader recompiles).
+  const baseI = moon.intensity, baseHemi = hemi.intensity, baseCol = moon.color.clone();
+  const baseGround = hemi.groundColor.clone();
+  const flareCol = new Color().setRGB(0.85, 0.92, 1.0);
+  const wakeGround = new Color().setRGB(0.62, 0.66, 0.86);
+  let fF = 0, wF = 0;
+  function apply() {
+    hemi.intensity = baseHemi * (1 + 0.8 * fF + 1.6 * wF);
+    hemi.groundColor.copy(baseGround).lerp(wakeGround, Math.min(1, wF * 1.2));
+  }
   return {
+    flare(f, dir) {
+      fF = f;
+      moon.intensity = baseI * (1 + 2.2 * f);
+      moon.color.copy(baseCol).lerp(flareCol, f);
+      moon.position.copy(MOON_DIR).multiplyScalar(100);
+      if (f > 0 && dir) moon.position.normalize().lerp(dir, f).normalize().multiplyScalar(100);
+      apply();
+    },
+    wake(f) { wF = f; apply(); },
     dispose() {
       scene.remove(hemi, moon);
       hemi.dispose();

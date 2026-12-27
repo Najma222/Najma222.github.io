@@ -57,6 +57,7 @@ function wrap(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d 
 export function createBoatJourney({
   scene, canvas, camera, star, follow, uiRoot, isCardOpen, describeStop, onArrive, pickLantern, onBoard,
   onRoam, // (clientX, clientY): a tap on open water while sailing = leave the boat and glide there
+  boardLabel = 'Board the boat', // the floating button over the boat in free exploration
   opening = null, // { name, tagline, onList, onExplore }: the first-screen title moment
   lanternCount = 6, // projects in the garden: stops only for lanterns that exist
 }) {
@@ -196,15 +197,21 @@ export function createBoatJourney({
   let openingReady = false;
   if (opening?.element) {
     openingEl = opening.element;
-    const begin = el('button', 'ld-enter', 'Set sail');
+    // The two ways in (the Awakening ends here): the immersive garden (a guided boat
+    // journey past every project) or the conventional website; roaming freely stays
+    // as a quieter third choice.
+    const begin = el('button', 'ld-enter', 'Enter the Garden');
     begin.type = 'button';
-    begin.setAttribute('aria-label', 'Set sail: a guided boat journey past every project');
-    const explore = el('button', 'ld-free', 'Explore freely');
+    begin.setAttribute('aria-label', 'Enter the Garden: a guided boat journey past every project');
+    const site = el('a', 'ld-free ld-site', 'Explore the Website');
+    site.href = `${import.meta.env.BASE_URL}website/`;
+    site.setAttribute('aria-label', 'Explore the Website: the conventional portfolio, no 3D');
+    const explore = el('button', 'ld-roam', 'or roam the garden freely');
     explore.type = 'button';
-    explore.setAttribute('aria-label', 'Explore freely: glide around the garden yourself');
+    explore.setAttribute('aria-label', 'Roam freely: glide around the garden yourself');
     const cue = el('p', 'opening-cue', 'Scroll to explore · Swipe on mobile');
     cue.setAttribute('aria-hidden', 'true');
-    opening.actions.append(begin, explore);
+    opening.actions.append(begin, site, explore);
     opening.actions.after(cue);
     cue.hidden = true;
     begin.addEventListener('click', () => { closeOpening(); board(); goTo(0); });
@@ -298,12 +305,72 @@ export function createBoatJourney({
     if (row.children.length) panel.append(row);
   }
 
+  // --- picking the boat (click / tap to board) ---
+  const pickRc = new Raycaster();
+  const boatSphere = { center: new Vector3(), radius: 2.6 };
+  function hitsBoat(ray) {
+    if (!boat.visible || !boat.children.length) return false;
+    boatSphere.center.set(boat.position.x, 0.6, boat.position.z);
+    if (ray.distanceSqToPoint(boatSphere.center) > boatSphere.radius * boatSphere.radius) return false;
+    pickRc.ray.copy(ray);
+    return pickRc.intersectObject(boat, true).length > 0 || ray.distanceSqToPoint(boatSphere.center) < 1.8;
+  }
+  // Board and sail on from where the boat is (the first stop ahead).
+  function boardHere() {
+    board();
+    goTo(P >= P_END - 0.5 ? 0 : stopIndexAt(P - 0.6, 1));
+  }
+
+  // Floating "Board the boat" button over the boat while exploring nearby: a real
+  // button (keyboard reachable), hidden while sailing, far away or off-screen.
+  const boardBtn = el('button', 'boat-board off', `⛵ ${boardLabel}`);
+  boardBtn.type = 'button';
+  boardBtn.tabIndex = -1;
+  boardBtn.addEventListener('click', () => boardHere());
+  uiRoot.append(boardBtn);
+  const proj = new Vector3();
+  let boardShown = false, boardedOnce = false;
+  function updateBoardButton() {
+    let show = false;
+    if (!sailing && !openingEl && boat.visible && boat.children.length && star.controlEnabled && !isCardOpen()) {
+      const d = Math.hypot(star.position.x - boat.position.x, star.position.z - boat.position.z);
+      if (d < (boardedOnce ? 9 : 16)) {
+        proj.set(boat.position.x, 2.2, boat.position.z).project(camera);
+        if (proj.z < 1 && Math.abs(proj.x) < 0.9 && proj.y < 0.85 && proj.y > -0.75) {
+          show = true;
+          const r = canvas.getBoundingClientRect();
+          boardBtn.style.left = `${r.left + (proj.x * 0.5 + 0.5) * r.width}px`;
+          boardBtn.style.top = `${r.top + (-proj.y * 0.5 + 0.5) * r.height}px`;
+        }
+      }
+    }
+    if (show !== boardShown) {
+      boardShown = show;
+      boardBtn.classList.toggle('off', !show);
+      boardBtn.tabIndex = show ? 0 : -1;
+    }
+  }
+  // Mouse: a pointer cursor over the boat while exploring.
+  function onHover(e) {
+    if (e.pointerType !== 'mouse' || sailing || openingEl || e.buttons) return;
+    const r = canvas.getBoundingClientRect();
+    hoverNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    pickRc.setFromCamera(hoverNdc, camera);
+    const over = hitsBoat(pickRc.ray);
+    if (over !== hovering) { hovering = over; canvas.style.cursor = over ? 'pointer' : ''; }
+  }
+  const hoverNdc = new Vector2();
+  let hovering = false;
+  canvas.addEventListener('pointermove', onHover);
+
   // --- boarding / leaving ---
   function board() {
     glideT = -1; // boarding ends the opening glide at once
     if (sailing) return;
     closeOpening();
     sailing = true;
+    boardedOnce = true;
+    if (hovering) { hovering = false; canvas.style.cursor = ''; }
     hopFrom.copy(star.position);
     boarding = reducedMotion || hopFrom.distanceTo(bow) > 18 ? 1 : 0;
     star.controlEnabled = false;
@@ -398,6 +465,11 @@ export function createBoatJourney({
     if (e.pointerId !== dragId) return;
     dragId = null;
     if (moved < 8 && Math.hypot(e.clientX - downX, e.clientY - downY) < 8) {
+      // a tap on the boat itself while sailing changes nothing (never restarts it)
+      const r = canvas.getBoundingClientRect();
+      hoverNdc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      pickRc.setFromCamera(hoverNdc, camera);
+      if (hitsBoat(pickRc.ray)) return;
       const i = pickLantern?.(e.clientX, e.clientY) ?? -1;
       const k = stops.findIndex((st) => st.lantern === i);
       if (k >= 0) goTo(k);
@@ -429,10 +501,7 @@ export function createBoatJourney({
   }
   addEventListener('keydown', onKey);
 
-  startBtn.addEventListener('click', () => {
-    board();
-    goTo(P >= P_END - 0.5 ? 0 : stopIndexAt(P - 0.6, 1)); // carry on from where the boat is
-  });
+  startBtn.addEventListener('click', () => boardHere()); // carry on from where the boat is
   leaveBtn.addEventListener('click', leaveBoat);
 
   // --- camera director: behind the boat, turning to frame each stop ---
@@ -458,16 +527,21 @@ export function createBoatJourney({
 
   return {
     get sailing() { return sailing; },
+    // A ray (free exploration) that hits the boat boards it: true if it did.
+    tapBoat(ray) { if (sailing || openingEl || !hitsBoat(ray)) return false; boardHere(); return true; },
     get opening() { return !!openingEl; },
     closeOpening,
-    glideIn() { if (!sailing) glideT = 0; },
-    endGlide() { glideT = -1; },
+    glideIn() { if (!sailing) glideT = 0; boat.visible = true; },
+    // The Awakening: the boat is not there yet in the lotus close-up (it glides in later).
+    hideBoat() { if (!sailing) boat.visible = false; },
+    endGlide() { glideT = -1; boat.visible = true; },
     leave: leaveBoat,
     goToLantern(i) { const k = stops.findIndex((st) => st.lantern === i); if (k >= 0) goTo(k); },
     goToZone(z) { const k = stops.findIndex((st) => st.zone === z); if (k >= 0) goTo(k); },
     update(dt) {
       time += dt;
-      if (!sailing) { place(dt, false); return; }
+      if (!sailing) { place(dt, false); updateBoardButton(); return; }
+      if (boardShown) updateBoardButton();
       star.controlEnabled = false; // a closed card hands control back; the boat keeps it
 
       // Touch momentum, then follow the scroll target (speed-limited).
@@ -525,7 +599,8 @@ export function createBoatJourney({
       scene.remove(boat);
       for (const d of disposables) d.dispose();
       openingEl?.remove(); removeEventListener('keydown', onOpeningKey);
-      startChip.remove(); rail.remove(); leaveBtn.remove(); sailHint.remove(); panel.remove();
+      startChip.remove(); rail.remove(); leaveBtn.remove(); sailHint.remove(); panel.remove(); boardBtn.remove();
+      canvas.removeEventListener('pointermove', onHover);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMove);

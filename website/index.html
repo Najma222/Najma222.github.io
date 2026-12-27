@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="Najma Lanka — CS engineer. Full-stack, React.js, computer vision and deep learning. Projects, skills and contact." />
+    <title>Najma Lanka — Portfolio</title>
+    <meta name="theme-color" content="#07070f" />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Najma Lanka — Portfolio" />
+    <meta property="og:description" content="CS engineer · full-stack, React, computer vision &amp; deep learning." />
+    <meta property="og:image" content="https://najma222.github.io/og-image.jpg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" /></noscript>
+    <!-- First paint = the site's own ink page, never a blank white screen or a raw link:
+         the skip link is hidden until it gets keyboard focus, and if the page takes
+         longer than a moment a faint star breathes in the centre (no fake wait). -->
+    <style>
+      html { background: #07070f; color: #f5f5fa; color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; background: #07070f; }
+      .skip-link { position: absolute; left: 12px; top: -80px; z-index: 50; padding: 10px 14px; border-radius: 8px;
+        background: #f0b429; color: #1a1205; font: 500 15px/1.2 system-ui, sans-serif; text-decoration: none; }
+      .skip-link:focus { top: 12px; outline: 2px solid #f5f5fa; outline-offset: 2px; }
+      #site:empty { position: fixed; inset: 0; display: grid; place-items: center; }
+      #site:empty::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #f0b429;
+        box-shadow: 0 0 18px 4px rgba(240, 180, 41, .45); opacity: 0; animation: sg-wait 1.6s ease-in-out .35s infinite; }
+      @keyframes sg-wait { 50% { opacity: .9; transform: scale(1.25); } }
+      @media (prefers-reduced-motion: reduce) { #site:empty::before { animation: none; opacity: .7; } }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div id="site"></div>
+    <noscript>
+      <main class="noscript">
+        <h1>Najma Lanka</h1>
+        <p>This page needs JavaScript to list the projects. Contact: <a href="mailto:lankanajma@gmail.com">lankanajma@gmail.com</a></p>
+      </main>
+    </noscript>
+    <script type="module" src="../src/website/website.js"></script>
+  </body>
+</html>

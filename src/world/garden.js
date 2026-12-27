@@ -25,7 +25,8 @@ import { LOOK_BLENDER } from '../core/look.js';
 const KIT_URL = `${import.meta.env.BASE_URL}models/garden/garden_kit.glb`;
 // The moon-viewing pavilion (About): the approved azumaya / tea-house hybrid,
 // source assets/prototypes/sg_pavilion_final.blend (scripts/sg_buildings.py).
-const PAVILION_URL = `${import.meta.env.BASE_URL}models/garden/pavilion.glb`;
+// v2 = the approved pavilion + a moon-viewing platform and railing (sg_pavilion_v2.py)
+const PAVILION_URL = `${import.meta.env.BASE_URL}models/garden/pavilion_v2.glb`;
 const MAT_OF = {
   SG_DarkCedar: 'wood', SG_RoofBark: 'roof', SG_Granite: 'stone', SG_WarmGlow: 'glow',
   SG_Bldg_Timber: 'wood', SG_Bldg_TimberWorn: 'wood', SG_Bldg_Fascia: 'wood', SG_Bldg_Plaster: 'wood',
@@ -243,12 +244,12 @@ export function createGarden(scene, lanterns, settings = {}) {
   if (LOOK_BLENDER && settings.name && settings.name !== 'low') {
     shojiLight = new PointLight(0xffb05a, 3.4, 9.5, 2);
     shojiLight.name = 'pavilionLight';
-    shojiLight.position.set(PAVILION.x - 0.3, PAVILION_FLOOR_Y + 1.1, PAVILION.z - 0.6);
+    shojiLight.position.set(PAVILION.x - 0.3 * PAVILION_SCALE, PAVILION_FLOOR_Y + 1.1 * PAVILION_SCALE, PAVILION.z - 0.6 * PAVILION_SCALE);
     scene.add(shojiLight);
   }
   const SHOJI_SLOT = MAX_LANTERN_LIGHTS - 1 - YUKIMI.length;
   if (SHOJI_SLOT >= lanterns.length) {
-    lanternLights.uLanternPos.value[SHOJI_SLOT].set(PAVILION.x, PAVILION_FLOOR_Y + 0.9, PAVILION.z + 1.6, 0.45);
+    lanternLights.uLanternPos.value[SHOJI_SLOT].set(PAVILION.x, PAVILION_FLOOR_Y + 0.9 * PAVILION_SCALE, PAVILION.z + 1.6 * PAVILION_SCALE, 0.45);
     lanternLights.uLanternCol.value[SHOJI_SLOT].setRGB(1.0, 0.66, 0.34);
   }
   // ?look=blender: the Blender kit's own albedos (SG_DarkCedar, SG_RoofBark,
@@ -338,8 +339,19 @@ export function createGarden(scene, lanterns, settings = {}) {
     return false;
   });
 
+  // The intro wakes the pavilion: 0 = dark paper, 1 = its normal warm light.
+  const shojiBase = mats.shoji.color.clone();
+  const shojiSlotW = SHOJI_SLOT >= lanterns.length ? lanternLights.uLanternPos.value[SHOJI_SLOT].w : 0;
+  function setGlow(f) {
+    const k = Math.max(0, Math.min(1, f));
+    mats.shoji.color.copy(shojiBase).multiplyScalar(0.12 + 0.88 * k);
+    if (shojiLight) shojiLight.intensity = 3.4 * k;
+    if (SHOJI_SLOT >= lanterns.length) lanternLights.uLanternPos.value[SHOJI_SLOT].w = shojiSlotW * k;
+  }
+
   return {
     ready,
+    setGlow,
     dispose() {
       dead = true;
       for (const m of group) scene.remove(m);

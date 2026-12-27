@@ -52,7 +52,13 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
     back.addEventListener('click', onBack);
     inner.append(back);
   }
-  if (notice) inner.append(el('p', 'notice', notice));
+  if (notice) {
+    inner.append(el('p', 'notice', notice));
+    // The clear route when the 3D garden can't run: the full website.
+    const site = el('a', 'btn site-link', 'Open the full portfolio website →');
+    site.href = `${import.meta.env.BASE_URL}website/`;
+    inner.append(site);
+  }
 
   const title = el('h1', '', owner.name);
   title.id = 'list-title';
@@ -79,6 +85,8 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
   if (owner.github) items.push(link('GitHub', owner.github));
   if (owner.linkedin) items.push(link('LinkedIn', owner.linkedin));
   if (owner.resume) items.push(link('Résumé', owner.resume));
+  // the full conventional portfolio (no WebGL)
+  items.push(link('The full portfolio website', `${import.meta.env.BASE_URL}website/`, { external: false }));
   items.forEach((a) => { const li = el('li'); li.append(a); contacts.append(li); });
   contactSec.append(contactH, contacts);
 

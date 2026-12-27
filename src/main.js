@@ -1,5 +1,8 @@
 // Entry: pick a quality tier, boot the scene, or fall back to the plain list.
-import { Color, DefaultLoadingManager, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { Cache, Color, DefaultLoadingManager, Plane, Raycaster, Vector2, Vector3 } from 'three';
+// Keep fetched files: a quality change rebuilds the world without downloading the
+// models again (it re-fetched the 700 KB cherry kit), and repeated textures load once.
+Cache.enabled = true;
 import { loadPortfolio } from './data/source.js';
 
 // { owner, projects }: filled by loadPortfolio() before the garden boots.
@@ -8,9 +11,9 @@ let loadError = null;
 import './style.css';
 import { createRenderer } from './core/renderer.js';
 import { createLoop } from './core/loop.js';
-import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps, reflectionSwitch } from './core/quality.js';
+import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps, reflectionSwitch, budgetScale } from './core/quality.js';
 import { createReflection } from './world/reflection.js';
-import { applyStartFraming } from './core/framing.js';
+import { applyStartFraming, framing } from './core/framing.js';
 import { getBrightness, setBrightness, onBrightnessChange, BRIGHTNESS_STEPS } from './core/brightness.js';
 import { createSky, skyUniforms, mirrorAnchor } from './world/sky.js';
 import { createWater } from './world/water.js';
@@ -21,6 +24,7 @@ import { BOAT_PROTO, LOOK_BLENDER } from './core/look.js';
 import { createBoatJourney } from './player/boatJourney.js';
 import { createStar, HOVER_HEIGHT } from './player/star.js';
 import { playIntro } from './player/intro.js';
+import { createLookControls } from './player/lookControls.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam, BEHIND, ABOVE, LOOK_AHEAD, LOOK_UP } from './player/followCam.js';
 import { SPAWN } from './world/pond.js';
@@ -32,9 +36,16 @@ import { createHud } from './ui/hud.js';
 import { createChimes } from './audio/chimes.js';
 import { createFireflies, firefliesFade } from './world/fireflies.js';
 import { playOpeningShow } from './ui/openingShow.js';
+import { playAwakening } from './ui/awakening.js';
+import { playStarfall } from './ui/starfall.js';
+import { playGardenIntro } from './ui/gardenIntro.js';
+import { createCelestialSignal } from './world/celestialSignal.js';
+import { createHeroLotus } from './world/heroLotus.js';
+import { createStarfallFx } from './world/starfallFx.js';
 import { createLotus } from './world/lotus.js';
 import { createGarden } from './world/garden.js';
 import { createGardenLife } from './world/gardenLife.js';
+import { createAtmosphere } from './world/atmosphere.js';
 import { spawnRipple } from './world/water.js';
 import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
@@ -44,7 +55,19 @@ import { createLoader } from './ui/loader.js';
 
 // ?perf=1: time each boot stage (console + window.__perf), to find slow starts.
 const PERF = new URLSearchParams(location.search).has('perf');
+// ?intro=classic: the earlier opening (the star falls into the lake) instead of the Awakening.
+// The opening: the Starfall Awakening (default); ?intro=lotus = the lotus version,
+// ?intro=classic = the original dolly (both kept for comparison).
+const INTRO = new URLSearchParams(location.search).get('intro') || 'between'; // between | starfall | lotus | classic
+const CLASSIC_INTRO = INTRO === 'classic';
+// A returning visitor sees the opening hurried (~2.5 s; one tap ends it); Replay
+// asks for the full one on the next load. Only these two flags are stored.
+const store = (fn) => { try { return fn(); } catch { return null; } };
+const REPLAYING = store(() => sessionStorage.getItem('sg-replay')) === '1';
+store(() => sessionStorage.removeItem('sg-replay'));
+const RETURNING = !REPLAYING && !new URLSearchParams(location.search).has('intro') && store(() => localStorage.getItem('sg-intro-seen')) === '1';
 const perfLog = [];
+if (PERF) window.__perfLog = perfLog;
 let perfT = performance.now();
 function perf(label) {
   if (!PERF) return;
@@ -76,6 +99,8 @@ function showFallback(notice) {
 
 function boot() {
   setTier(pickInitialTier());
+  if (!quality.forcedScale) quality.scale = budgetScale(quality.settings); // fit the tier's pixel budget
+  if (PERF) console.info(`[quality] start ${quality.tier}, scale ${quality.scale.toFixed(2)}${quality.device?.gpu ? ' · ' + quality.device.gpu : ''}`);
 
   perf('boot start');
   const ctx = createRenderer(app, quality.settings, { antialias: quality.tier !== 'low' });
@@ -89,8 +114,13 @@ function boot() {
   // from the start view, then stay put in world space (sky.js mirrorOnWater).
   mirrorAnchor.value.copy(camBase);
   let follow = null;
+  let intro = null; // the opening being played (declared before the resize hook uses it)
   ctx.onResize((w, h) => {
-    if (!follow?.active) applyStartFraming(ctx.camera, w / h, camBase, look);
+    if (follow?.active) return;
+    // While an opening plays it places the camera itself every frame: only the lens
+    // follows the new shape (a render-scale change mid-opening must not jump the shot).
+    if (intro?.playing) { ctx.camera.fov = framing(w / h).fov; ctx.camera.updateProjectionMatrix(); return; }
+    applyStartFraming(ctx.camera, w / h, camBase, look);
   });
 
   // Prevent double-tap zoom / long-press menus / pull-to-refresh on the canvas.
@@ -116,7 +146,8 @@ function boot() {
   const lighting = createLighting(ctx.scene);
   // ?look=blender: three layered distant ridges and low mist (Blender garden_v5).
   if (LOOK_BLENDER) {
-    createRidges(ctx.scene);
+    const ridges = createRidges(ctx.scene);
+    loop.add((dt, t) => ridges.update(t)); // the fog between the ranges drifts
     document.documentElement.classList.add('look-blender');
   }
 
@@ -139,17 +170,26 @@ function boot() {
     const lotus = createLotus(ctx.scene, quality.settings);
     // Cherry trees, drifting petals and mist (final polish).
     const life = createGardenLife(ctx.scene, quality.settings, ctx.renderer);
+    // Visible mist: pond layers, lake banks, puffs (the mountain fog is in ridges.js).
+    const atmo = createAtmosphere(ctx.scene, quality.settings);
     perf('fireflies+lotus+life');
-    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); lotus.update(dt, t); life.update(dt, t); });
+    const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); lotus.update(dt, t); life.update(dt, t); atmo.update(dt, t); });
     world = {
       reflection,
-      dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); reflection?.dispose(); },
+      gust: (v) => life.gust(v),
+      mistGlow: (f) => atmo.glow(f),
+      dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); atmo.dispose(); reflection?.dispose(); },
     };
   }
   buildWorld();
 
   // The star outlives tier changes (its state matters); it only resizes its trail.
   const star = createStar(ctx.scene, quality.settings);
+  // The Awakening's lotus (it stays as a foreground bloom) and its effects; like
+  // the star they outlive tier changes.
+  const heroLotus = createHeroLotus(ctx.scene, { scale: 1.25 });
+  const fx = createStarfallFx(ctx.scene, ctx);
+  loop.add((dt) => { heroLotus.update(dt); fx.tick(dt); });
   // --- lanterns + project cards ---
   const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
   perf('star+lanterns');
@@ -160,7 +200,7 @@ function boot() {
     'Lantern garden. Use WASD or arrow keys, or tap the water, to glide. Press Enter near a lit lantern, the shrine or the pier to open it. The Jump to menu reaches everything directly.');
 
   let hudUi = null;
-  let intro = null;
+  let awSound = null; // the opening screen's sound switch (built with the HUD)
   let devNoCards = false;
   let jumpingToLantern = false; // the last Jump-to went to a lantern (see the zone loop)
   let journey = null;           // boat journey prototype (?boat=1)
@@ -195,13 +235,17 @@ function boot() {
   }
   loader = createLoader(loaderEl, {
     // Recovery: the plain list, if the garden is slow to appear.
-    onList() { loader?.reveal(); journey?.closeOpening?.(); openList({ onBack: closeList }); },
+    onList() { location.href = `${import.meta.env.BASE_URL}website/`; },
   });
   let markReady;
   const gardenReady = new Promise((r) => { markReady = r; });
+  // The opening (the Awakening) has reached its title: the ways in appear.
+  let markOpened;
+  const openingDone = new Promise((r) => { markOpened = r; });
   // The garden is drawn as soon as its essential shaders are compiled; models keep
   // arriving after that (see watchingModels) and never hold the choices back.
   let shown = false;
+  let signal = null; // the opening's celestial signal (world/celestialSignal.js)
   function showGarden() {
     if (shown) return;
     shown = true;
@@ -210,11 +254,30 @@ function boot() {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       perf(`scene visible, programs ${ctx.renderer.info.programs?.length}`);
       loader?.sceneVisible();
-      loader?.ready();
       markReady();
-      startIntro(); // the star falls into the lake as the garden appears
-      // ...while fireflies, the lanterns, NAJMA and the boat come to life.
-      if (loader) playOpeningShow({ root: loaderEl, loop, lanterns, constellation, journey, fireflies: firefliesFade });
+      if (loader && !CLASSIC_INTRO) {
+        // The Awakening: the lotus, the star, the meteor, NAJMA, the lanterns.
+        const play = INTRO === 'lotus' ? playAwakening : INTRO === 'starfall' ? playStarfall : playGardenIntro;
+        // ?meteor=0: the quieter celestial signal (the default meteor uses fx)
+        if (play === playGardenIntro && !signal && new URLSearchParams(location.search).get('meteor') === '0') signal = createCelestialSignal(ctx.scene);
+        intro = play({
+          root: loaderEl, loop, camera: ctx.camera, star, look, lotus: heroLotus, fx, signal, garden, lanterns, constellation, journey,
+          fireflies: firefliesFade, setReveal, gust: (v) => world?.gust?.(v), pixelRatio: () => ctx.renderer.getPixelRatio(),
+          isDrawing: () => drawing && !rewarming,
+          flare: (f, dir) => lighting.flare(f, dir), hurried: RETURNING,
+          lakeGlow: (f) => { lighting.wake(f); world?.mistGlow?.(f); },
+          sfx: chimes, extra: [awSound], websiteHref: `${import.meta.env.BASE_URL}website/`,
+          onReveal() { loader?.ready(); markOpened(); store(() => localStorage.setItem('sg-intro-seen', '1')); },
+          onDone: afterIntro,
+        });
+        if (PERF) { window.__aw = intro; window.__fx = fx; }
+      } else {
+        loader?.ready();
+        markOpened();
+        startIntro(); // ?intro=classic: the star falls into the lake as the garden appears
+        // ...while fireflies, the lanterns, NAJMA and the boat come to life.
+        if (loader) playOpeningShow({ root: loaderEl, loop, lanterns, constellation, journey, fireflies: firefliesFade });
+      }
       // The fps probe only counts frames that are really drawn.
       refineTier(loop, { active: () => drawing && !rewarming })
         .then(() => watchFps(loop, { active: () => drawing && !rewarming }));
@@ -240,7 +303,7 @@ function boot() {
     loader?.reveal();
     follow.rampIn();
   }
-  gardenReady.then(() => { if (!journey) revealGarden(); });
+  openingDone.then(() => { if (!journey) revealGarden(); });
   const wishTarget = new Vector3();
   const wishColor = new Color(0xf0b429);
   const zones = [
@@ -261,8 +324,10 @@ function boot() {
   function openZone(z) { z.visited = true; z.open(); }
   const movement = createMovement({
     star, camera: ctx.camera, canvas: ctx.canvas,
+    viewYaw: () => follow?.lookYaw ?? 0, // keys follow the look-around view
     // Lit lantern: reopen its card. Unlit: glide to it (it ignites on arrival).
     interceptTap(ray) {
+      if (journey?.tapBoat(ray)) return true; // the boat: board it and sail on
       const l = lanterns.pick(ray);
       if (l) {
         if (l.lit) showCard(l.project);
@@ -282,6 +347,12 @@ function boot() {
   });
   follow = createFollowCam(ctx.camera, star);
   if (loader) follow.holdWide(); // wide and pulled back behind the loading screen
+  // Look around in free exploration (right-drag, Q / E, two-finger drag).
+  const lookCtl = createLookControls({
+    canvas: ctx.canvas, follow,
+    enabled: () => follow.active && star.controlEnabled && !journey?.sailing && !isCardOpen(),
+  });
+  loop.add((dt) => lookCtl.update(dt));
 
   // Enter near a lit lantern reopens it (never automatically: no nagging).
   addEventListener('keydown', (e) => {
@@ -409,8 +480,11 @@ function boot() {
   });
 
   const SKY_GAIN = skyUniforms.uGain.value; // calibrated base (sky.js)
+  // The Awakening starts dim and brightens as the camera pulls back (0..1).
+  let reveal = 1;
+  function setReveal(f) { reveal = f; ctx.renderer.toneMappingExposure = getBrightness().exposure * (0.5 + 0.5 * f); }
   function applyBrightness(b) {
-    ctx.renderer.toneMappingExposure = b.exposure;
+    ctx.renderer.toneMappingExposure = b.exposure * (0.5 + 0.5 * reveal);
     skyUniforms.uLift.value = b.lift;
     skyUniforms.uGain.value = SKY_GAIN * b.gain;
   }
@@ -422,10 +496,12 @@ function boot() {
   const title = el('div', 'title glass');
   title.append(el('h1', '', `✦ ${firstName}`), el('p', '', projects.owner.tagline));
 
-  const skip = el('button', 'btn skip');
-  skip.type = 'button';
-  skip.setAttribute('aria-label', 'Skip the garden and view the portfolio as a list');
-  skip.append(el('span', 'label-long', 'Skip the game — view as list'), el('span', 'label-short', 'List view'));
+  // The one non-3D way in: the conventional website (the plain list is kept only as
+  // the automatic fallback when WebGL fails or the context is lost).
+  const skip = el('a', 'btn skip');
+  skip.href = `${import.meta.env.BASE_URL}website/`;
+  skip.setAttribute('aria-label', 'Open the portfolio website (no 3D)');
+  skip.append(el('span', 'label-long', 'Website — no 3D'), el('span', 'label-short', 'Website'));
 
   // Brightness: a bare sun icon; tapping it shows the three steps beside it.
   const brightWrap = el('div', 'bright-wrap');
@@ -477,20 +553,47 @@ function boot() {
   const note = el('span', 'icon music-icon', '♫');
   note.setAttribute('aria-hidden', 'true');
   sound.append(note);
+  // The same switch on the opening screen (the Awakening has its own sounds).
+  awSound = el('button', 'aw-sound');
+  awSound.type = 'button';
   function renderSound() {
     sound.classList.toggle('is-muted', !chimes.enabled);
     sound.setAttribute('aria-pressed', String(chimes.enabled));
-    sound.setAttribute('aria-label', chimes.enabled ? 'Music on (press to mute)' : 'Music off (press to play)');
-    sound.title = chimes.enabled ? 'Music on' : 'Music off';
+    sound.setAttribute('aria-label', chimes.enabled ? 'Sound on (press to mute)' : 'Sound off (press to play)');
+    sound.title = chimes.enabled ? 'Sound on' : 'Sound off';
+    awSound.textContent = chimes.enabled ? '♫ Sound on' : '♫ Sound off';
+    awSound.setAttribute('aria-pressed', String(chimes.enabled));
+    awSound.setAttribute('aria-label', chimes.enabled ? 'Sound on (press to mute)' : 'Sound off (press to play the garden’s sounds)');
   }
   renderSound();
-  sound.addEventListener('click', async () => {
+  async function toggleSound(e) {
+    e?.stopPropagation();
     await chimes.setEnabled(!chimes.enabled); // creates/unlocks audio inside the tap (iOS)
     renderSound();
+  }
+  sound.addEventListener('click', toggleSound);
+  awSound.addEventListener('click', toggleSound);
+  // Livelier water while the star / boat moves.
+  const lastStar = new Vector3().copy(star.position);
+  loop.add((dt) => {
+    if (!chimes.enabled || dt <= 0) return;
+    const v = lastStar.distanceTo(star.position) / dt;
+    lastStar.copy(star.position);
+    chimes.setMotion(Math.min(1, v / 6));
   });
 
+  // Replay the opening (a fresh start of the garden).
+  const replayBtn = el('button', 'btn bare replay');
+  replayBtn.type = 'button';
+  replayBtn.setAttribute('aria-label', 'Replay the intro');
+  replayBtn.title = 'Replay the intro';
+  const replayIcon = el('span', 'icon replay-icon', '↺');
+  replayIcon.setAttribute('aria-hidden', 'true');
+  replayBtn.append(replayIcon);
+  replayBtn.addEventListener('click', () => { store(() => sessionStorage.setItem('sg-replay', '1')); location.reload(); });
+
   const topLeft = el('div', 'top-left');
-  topLeft.append(brightWrap, sound);
+  topLeft.append(brightWrap, sound, replayBtn);
   const vignette = el('div', 'vignette');
   vignette.setAttribute('aria-hidden', 'true');
   ui.prepend(vignette);
@@ -536,6 +639,7 @@ function boot() {
     },
   });
   hudUi.setProgress(0, total);
+  topLeft.append(hudUi.helpButton); // "?" reopens the how-to-explore card
 
   // Boat journey prototype: optional, never on unless ?boat=1.
   if (BOAT_PROTO) {
@@ -585,6 +689,7 @@ function boot() {
       },
       // The boat glides into a stop: light its lantern (sparks fly to NAJMA).
       onArrive(st) {
+        chimes.arrive();
         if (st.lantern !== undefined) {
           const l = lanterns.list[st.lantern];
           if (l && !l.lit) lanterns.igniteIndex(st.lantern);
@@ -607,11 +712,11 @@ function boot() {
         if (pickRay.ray.intersectPlane(waterPlane, roamHit)) { movement.glideTo(roamHit.x, roamHit.z); spawnRipple(roamHit.x, roamHit.z, 0.5); }
         hudUi?.showHint();
       },
-      onBoard() { intro?.skip(); hudUi?.hideHint(); hudUi?.closeMenu(); }, // the boat takes the camera at once
+      onBoard() { intro?.skip(); hudUi?.hideHint(); hudUi?.closeMenu(); follow.resetLook(); }, // the boat takes the camera at once
       opening: loaderEl ? {
         element: loaderEl,
         actions: loaderEl.querySelector('.loader-actions'),
-        whenReady: gardenReady,
+        whenReady: openingDone,
         onClose: revealGarden,
         onExplore: () => { intro?.skip(); hudUi?.showHint(); },
       } : null,
@@ -635,7 +740,6 @@ function boot() {
     if (!contextLost) loop.start();
     skip.focus();
   }
-  skip.addEventListener('click', () => openList({ onBack: closeList }));
 
   // --- WebGL context loss: never a blank screen ---
   // A twilight-coloured cover with a message replaces the blank canvas. If the
@@ -692,8 +796,16 @@ function boot() {
   intro = playIntro({
     star, camera: ctx.camera, loop, uiRoot: ui, look, veil: !loader,
     lookStart: new Vector3(0, 22, -40),
-    onDone() {
+    onDone: afterIntro,
+  });
+  }
+  function afterIntro() {
+    {
       follow.start(look);
+      // The star takes keys / taps from here (only intro.js, the classic opening,
+      // used to switch this on: after the other openings the star did not move
+      // until a card had been opened and closed).
+      if (!journey?.sailing) star.controlEnabled = true;
       if (!journey?.opening) hudUi.showHint(); // the opening offers the way in first
       // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.
       const g = import.meta.env.DEV && new URLSearchParams(location.search).get('glide');
@@ -711,8 +823,7 @@ function boot() {
       }
       const jp = import.meta.env.DEV && new URLSearchParams(location.search).get('jump');
       if (jp) hudUi.jumpTo(Number(jp));
-    },
-  });
+    }
   }
 
   // Dev-only: ?clean hides the overlay (used to render the social preview image).

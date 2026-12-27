@@ -20,8 +20,8 @@ const ARC = 1.5; // +-radians covered
 // rid = ridged (sharp-peaked) share, tree = [height m, density per radian, cover],
 // rim = moonlit crest strength, seg = columns.
 export const RIDGE_LAYERS = [
-  { R: 196, H: 27, base: [0.14, 0.12, 0.28], top: [0.075, 0.074, 0.18], w: [1.7, 4.6, 11.3], ph: [0.9, 2.4, 0.3], rid: 0.4, tree: null, rim: 0, seg: 160 },
-  { R: 165, H: 20, base: [0.115, 0.1, 0.245], top: [0.052, 0.056, 0.145], w: [2.3, 5.7, 12.1], ph: [2.6, 0.7, 1.8], rid: 0.45, tree: null, rim: 0.05, seg: 180 },
+  { R: 196, H: 27, base: [0.14, 0.12, 0.28], top: [0.075, 0.074, 0.18], w: [1.7, 4.6, 11.3], ph: [0.9, 2.4, 0.3], rid: 0.4, tree: null, rim: 0, seg: 160, snow: 1 },
+  { R: 165, H: 20, base: [0.115, 0.1, 0.245], top: [0.052, 0.056, 0.145], w: [2.3, 5.7, 12.1], ph: [2.6, 0.7, 1.8], rid: 0.45, tree: null, rim: 0.05, seg: 180, snow: 0.7 },
   { R: 136, H: 13, base: [0.085, 0.078, 0.2], top: [0.034, 0.04, 0.11], w: [2.9, 6.6, 14.2], ph: [0.2, 1.5, 2.9], rid: 0.35, tree: [1.5, 150, 0.5], rim: 0.08, seg: 700 },
   { R: 112, H: 7, base: [0.06, 0.058, 0.15], top: [0.018, 0.024, 0.07], w: [3.6, 8.1, 17.3], ph: [1.3, 2.9, 0.6], rid: 0.25, tree: [1.8, 190, 0.72], rim: 0.1, seg: 900 },
   { R: 95, H: 2.6, base: [0.04, 0.042, 0.11], top: [0.008, 0.013, 0.04], w: [4.4, 9.7, 21.1], ph: [2.1, 0.4, 1.7], rid: 0.15, tree: [2.1, 230, 0.88], rim: 0.12, seg: 1100 },
@@ -126,48 +126,69 @@ const RIDGE_VERT = /* glsl */ `
 attribute float aT;
 varying float vT;
 varying float vY;
+varying float vX;
 void main() {
-  vT = aT; vY = position.y;
+  vT = aT; vY = position.y; vX = position.x;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }`;
 const RIDGE_FRAG = /* glsl */ `
-uniform vec3 uBase; uniform vec3 uTop; uniform float uH; uniform float uRim;
+uniform vec3 uBase; uniform vec3 uTop; uniform float uH; uniform float uRim; uniform float uSnow;
 varying float vT;
 varying float vY;
+varying float vX;
 void main() {
   // valley haze: the foot of every range is lighter, the crest darker
   float k = clamp(max(vY, 0.0) / uH * 1.15, 0.0, 1.0);
   vec3 col = mix(uBase, uTop, k);
   // faint moonlit rim right on the crest (a thin silver-lavender line)
   col += vec3(0.07, 0.075, 0.14) * uRim * smoothstep(0.9, 1.0, vT) * 4.0;
+  // Snow on the highest peaks of the far ranges: subtle and moonlit (a pale,
+  // hazy lavender-silver, never white), deeper on taller peaks, with a ragged
+  // lower edge (gullies), a little brighter on the moon's side (+x).
+  if (uSnow > 0.0) {
+    float crestY = (vY + 3.0) / max(vT, 1e-3) - 3.0;
+    float tall = smoothstep(0.58, 0.9, crestY / uH);
+    float depth = tall * uH * 0.28;
+    float rag = 0.55 + 0.45 * sin(vX * 0.9) * sin(vX * 0.37 + vY * 0.5) + 0.25 * sin(vX * 2.3 + vY * 1.7);
+    float snow = smoothstep(crestY - depth * rag, crestY - depth * rag + 1.2, vY) * tall * uSnow;
+    vec3 snowCol = vec3(0.2, 0.205, 0.34) * (0.85 + 0.3 * smoothstep(-60.0, 80.0, vX));
+    col = mix(col, snowCol, snow * 0.85);
+  }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
 
 // Haze / mist bands: soft vertical gradients on arcs between the layers.
+// Five bands: the far ranges fade into the atmosphere, the near ones stay darker
+// and sharper. Each band has a soft, uneven top that drifts very slowly.
 const BANDS = [
-  { R: 150, H: 9, a: 0.32, col: [0.11, 0.1, 0.23] },   // between the far ranges
-  { R: 122, H: 6, a: 0.36, col: [0.095, 0.09, 0.21] }, // in front of the forested range
-  { R: 88, H: 7, a: 0.5, col: [0.085, 0.082, 0.2] },   // low mist over the far water
+  { R: 182, H: 14, a: 0.5, col: [0.13, 0.12, 0.27] },   // between the two far ranges
+  { R: 150, H: 11, a: 0.5, col: [0.12, 0.11, 0.25] },   // between the far ranges and the forest
+  { R: 122, H: 8, a: 0.46, col: [0.1, 0.095, 0.22] },   // in front of the forested range
+  { R: 103, H: 5, a: 0.42, col: [0.09, 0.087, 0.205] }, // between the near hills
+  { R: 88, H: 7, a: 0.5, col: [0.085, 0.082, 0.2] },    // low mist over the far water
 ];
 function bandGeometry(R, H, seg) {
-  const pos = [], h = [];
+  const pos = [], h = [], an = [];
   for (let i = 0; i < seg; i++) {
     const a0 = -ARC + (2 * ARC * i) / seg, a1 = -ARC + (2 * ARC * (i + 1)) / seg;
     const P = (a, y) => [POND_CENTRE.x + Math.sin(a) * R, y, POND_CENTRE.z - Math.cos(a) * R];
     for (const [a, y] of [[a0, -1], [a1, -1], [a1, H], [a0, -1], [a1, H], [a0, H]]) {
       pos.push(...P(a, y));
       h.push(Math.max(0, y) / H);
+      an.push(a);
     }
   }
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('aH', new BufferAttribute(new Float32Array(h), 1));
+  g.setAttribute('aA', new BufferAttribute(new Float32Array(an), 1));
   g.computeBoundingSphere();
   return g;
 }
 
+const fogTime = { value: 0 };
 export function createRidges(scene) {
   const meshes = [];
   const disposables = [];
@@ -175,7 +196,7 @@ export function createRidges(scene) {
   RIDGE_LAYERS.forEach((L, i) => order.push({ R: L.R, make: () => {
     const geo = ridgeGeometry(L);
     const mat = new ShaderMaterial({
-      uniforms: { uBase: { value: L.base }, uTop: { value: L.top }, uH: { value: L.H }, uRim: { value: L.rim } },
+      uniforms: { uBase: { value: L.base }, uTop: { value: L.top }, uH: { value: L.H }, uRim: { value: L.rim }, uSnow: { value: L.snow || 0 } },
       vertexShader: RIDGE_VERT, fragmentShader: RIDGE_FRAG, side: DoubleSide,
     });
     const m = new Mesh(geo, mat);
@@ -186,16 +207,23 @@ export function createRidges(scene) {
   BANDS.forEach((B, i) => order.push({ R: B.R, make: () => {
     const geo = bandGeometry(B.R, B.H, 80);
     const mat = new ShaderMaterial({
-      uniforms: { uCol: { value: B.col }, uA: { value: B.a } },
+      uniforms: { uCol: { value: B.col }, uA: { value: B.a }, uSeed: { value: i * 1.7 }, uTime: fogTime },
       vertexShader: /* glsl */ `
         attribute float aH;
+        attribute float aA;
         varying float vH;
-        void main() { vH = aH; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        varying float vA;
+        void main() { vH = aH; vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
       fragmentShader: /* glsl */ `
-        uniform vec3 uCol; uniform float uA;
+        uniform vec3 uCol; uniform float uA; uniform float uSeed; uniform float uTime;
         varying float vH;
+        varying float vA;
         void main() {
-          gl_FragColor = vec4(uCol, uA * pow(1.0 - vH, 1.6));
+          // an uneven, slowly drifting top: banks and gaps along the range
+          float a = vA * 9.0 + uSeed + uTime * 0.004;
+          float top = 0.55 + 0.25 * sin(a) * sin(a * 0.43 + 1.3) + 0.2 * sin(a * 2.7 + uSeed);
+          float body = 1.0 - smoothstep(top * 0.3, top, vH);
+          gl_FragColor = vec4(uCol, uA * body * pow(1.0 - vH, 0.8));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -215,6 +243,7 @@ export function createRidges(scene) {
   });
   scene.add(...meshes);
   return {
+    update(t) { fogTime.value = t; },
     dispose() {
       scene.remove(...meshes);
       for (const d of disposables) d.dispose();

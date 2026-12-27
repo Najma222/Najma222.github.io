@@ -39,6 +39,18 @@ const BLENDER_SKY = {
 // along with the player like a screen overlay.
 export const mirrorAnchor = { value: new Vector3(0, 6, 22) };
 export const mirrorTime = { value: 0 };
+// The celestial objects live at fixed world points, MIRROR_R from the anchor: the
+// moon at anchor + MOON_DIR * 140 m, NAJMA's figure on the same 140 m shell. The
+// water reflections use exactly these points, so sky and reflection always agree.
+export const CELESTIAL_R = 140;
+const _moonPos = new Vector3(), _domeC = new Vector3(), _up = new Vector3(0, 1, 0);
+export function updateMoon(domeCentre) {
+  _moonPos.copy(mirrorAnchor.value).addScaledVector(MOON_DIR, CELESTIAL_R);
+  skyUniforms.uMoonPos.value.copy(_moonPos);
+  const d = skyUniforms.uMoonDir.value.copy(_moonPos).sub(domeCentre).normalize();
+  skyUniforms.uMoonU.value.crossVectors(d, _up).normalize();
+  skyUniforms.uMoonV.value.crossVectors(skyUniforms.uMoonU.value, d).normalize();
+}
 // Sky reflections are TRUE planar mirror images of world-fixed objects: each sky
 // point is placed at anchor + direction * MIRROR_R (a fixed place in the world),
 // mirrored through the water plane, and drawn where the line from the camera to
@@ -59,11 +71,18 @@ vec3 mirrorOnWater(vec3 p, out float far) {
   float t = (c.y - 0.03) / max(c.y - img.y, 1e-3);
   vec3 w = c + (img - c) * t;
   far = length(w.xz - c.xz);
-  // Gentle ripples: the image wavers sideways a little, more with distance.
+  // Ripples: the image wavers sideways, more with distance (as on a real pond).
   float r = sin(w.z * 1.3 + uMirrorTime * 1.1) + 0.5 * sin(w.z * 2.9 - uMirrorTime * 1.7 + w.x * 0.4);
-  w.x += r * (0.02 + far * 0.004);
+  w.x += r * (0.04 + far * 0.009);
   w.y = 0.03;
   return w;
+}
+// Broken shimmer of a reflection at water point w: drifting bands of ripples that
+// catch and lose the light (0.25..1.25, average ~0.8).
+float mirrorShimmer(vec3 w) {
+  float a = sin(w.z * 2.3 + uMirrorTime * 1.9 + sin(w.x * 0.9 + uMirrorTime * 0.6) * 1.8);
+  float b = sin(w.z * 5.1 - uMirrorTime * 2.6 + w.x * 0.7);
+  return 0.75 + 0.35 * a + 0.15 * b;
 }
 `;
 
@@ -72,10 +91,14 @@ export const skyUniforms = {
   uMid: { value: LOOK_BLENDER ? BLENDER_SKY.mid : new Color(0x2f4398) },
   uGlow: { value: LOOK_BLENDER ? BLENDER_SKY.glow : new Color(0x7f8fe0) },
   uViolet: { value: LOOK_BLENDER ? BLENDER_SKY.violet : new Color(0xb79cf0) },
-  uMoonDir: { value: MOON_DIR },
-  uMoonU: { value: MOON_U },
-  uMoonV: { value: MOON_V },
+  // The moon is a FIXED point in the world (MOON_POS, below); these are written each
+  // frame as seen from the sky dome's centre, so it keeps its place while you move.
+  uMoonDir: { value: MOON_DIR.clone() },
+  uMoonU: { value: MOON_U.clone() },
+  uMoonV: { value: MOON_V.clone() },
+  uMoonPos: { value: new Vector3() },
   uMoonColor: { value: new Color(0xfff1d6) },
+  uMoonReflect: { value: 1 }, // the moon's column on the water (the opening brings it up)
   // Baked from the Blender moon (assets/prototypes/sg_moon_prototype.blend): ivory
   // highlands, silver maria, subtle craters. Until it loads (or if it fails) the
   // soft analytic disc below is used.
@@ -94,9 +117,11 @@ uniform vec3 uMid;
 uniform vec3 uGlow;
 uniform vec3 uViolet;
 uniform vec3 uMoonDir;
+uniform vec3 uMoonPos;
 uniform vec3 uMoonU;
 uniform vec3 uMoonV;
 uniform vec3 uMoonColor;
+uniform float uMoonReflect;
 uniform sampler2D uMoonTex;
 uniform float uMoonTexOn;
 uniform float uLift;
@@ -344,9 +369,12 @@ export function createSky(scene, settings, { camera, renderer }) {
     update(dt, t) {
       tA.value = t; tB.value = t; mirrorTime.value = t;
       prA.value = prB.value = renderer.getPixelRatio();
-      // The sky is "infinitely" far: keep it centred on the camera horizontally.
+      // The star field is "infinitely" far: keep it centred on the camera
+      // horizontally. The moon (drawn on the dome) is NOT: it is a fixed world point,
+      // re-aimed from the dome's centre every frame.
       group.position.x = camera.position.x;
       group.position.z = camera.position.z;
+      updateMoon(_domeC.set(group.position.x, group.position.y, group.position.z));
     },
     dispose() {
       scene.remove(group);
@@ -443,6 +471,7 @@ function buildFigure(count) {
 const CSTAR_VERT = /* glsl */ `
 ${MIRROR_GLSL}
 varying float vMirrorFade;
+varying float vShim;
 attribute float aLit;
 attribute float aKey;
 attribute float aPulse;
@@ -453,10 +482,12 @@ varying float vPulse;
 void main() {
   vec3 p = position;
   vMirrorFade = 1.0;
+  vShim = 1.0;
   #ifdef MIRROR
     float far;
     vec3 w = mirrorOnWater(p, far); // a fixed spot on the pond, not camera-relative
     vMirrorFade = (1.0 - smoothstep(55.0, 90.0, far));
+    vShim = mirrorShimmer(w);
   #endif
   vLit = aLit;
   vPulse = aPulse;
@@ -472,6 +503,7 @@ void main() {
 
 const CSTAR_FRAG = /* glsl */ `
 varying float vMirrorFade;
+varying float vShim;
 uniform vec3 uColor;
 uniform float uIntensity;
 uniform float uFinale;
@@ -484,7 +516,7 @@ void main() {
   #ifdef MIRROR
     // Unlit stars on the water are as legible as in the sky: dark water has no
     // sky glow to compete with, but the image is smaller and broken by ripples.
-    a *= mix(1.6, 1.0, vLit) * vMirrorFade;
+    a *= mix(1.9, 1.2, vLit) * vMirrorFade * vShim;
   #endif
   if (a < 0.003) discard;
   // Lit stars are HDR (they bloom); hints stay soft white.
@@ -498,6 +530,7 @@ void main() {
 const RIBBON_VERT = /* glsl */ `
 ${MIRROR_GLSL}
 varying float vMirrorFade;
+varying vec3 vW;
 attribute vec2 aUv;
 attribute float aProg;
 varying vec2 vUv;
@@ -511,6 +544,9 @@ void main() {
     float far;
     vec3 w = mirrorOnWater(p, far); // a fixed spot on the pond, not camera-relative
     vMirrorFade = (1.0 - smoothstep(55.0, 90.0, far));
+    vW = w;
+  #else
+    vW = vec3(0.0);
   #endif
   #ifdef MIRROR
     gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
@@ -523,6 +559,8 @@ void main() {
 const HINT = 0.26; // strength of the unlit NAJMA guide lines (sky; x3.6 on the water)
 
 const RIBBON_FRAG = /* glsl */ `
+${MIRROR_GLSL}
+varying vec3 vW;
 uniform vec3 uColor;
 uniform float uIntensity;
 uniform float uFinale;
@@ -537,7 +575,7 @@ void main() {
   bool drawn = vUv.x <= vProg;                      // lit by a lantern (draw-in)
   float pre = vUv.x <= uPreview ? uPreviewA : 0.0;
   #ifdef MIRROR
-  float hint = uHint * 3.6;                         // dark water: thin foreshortened lines need more
+  float hint = uHint * 4.2;                         // dark water: thin foreshortened lines need more
   #else
   float hint = uHint;
   #endif
@@ -545,6 +583,9 @@ void main() {
   if (k < 0.002) discard;
   float edge = 1.0 - abs(vUv.y);
   float a = edge * edge * (0.55 + 0.45 * uFinale) * uIntensity * vMirrorFade * k;
+  #ifdef MIRROR
+  a *= mirrorShimmer(vW);                           // broken into drifting ripple bands
+  #endif
   float head = smoothstep(0.12, 0.0, vProg - vUv.x) * step(vProg, 0.999);
   vec3 gold = uColor * (0.9 + 0.9 * uFinale + head * 1.5);
   vec3 col = drawn ? gold : mix(vec3(0.8, 0.86, 1.0), gold, clamp(pre / max(k, 1e-3), 0.0, 1.0));
@@ -608,7 +649,7 @@ export function createConstellation(scene, count, { camera, renderer }) {
     uPreview: { value: 0 }, uPreviewA: { value: 0 }, uHint: { value: HINT } };
   let previewT = -1; // s since preview() started; -1 = none
   const mk = (vert, frag, mirror) => new ShaderMaterial({
-    uniforms: { ...shared, uIntensity: { value: mirror ? 0.55 : 1 } },
+    uniforms: { ...shared, uIntensity: { value: mirror ? 0.75 : 1 } },
     vertexShader: vert,
     fragmentShader: frag,
     defines: mirror ? { MIRROR: '' } : {},
@@ -655,7 +696,7 @@ export function createConstellation(scene, count, { camera, renderer }) {
     // World position of chunk i's key star (where the i-th spark should fly).
     targetFor(i, out) {
       const gi = Math.min(i, groups.length - 1);
-      return out.copy(verts[groups[gi].key]).add(group.position);
+      return out.copy(verts[groups[gi].key]).multiplyScalar(CELESTIAL_R / C_RADIUS).add(mirrorAnchor.value);
     },
 
     // Light the next chunk (a spark just arrived). Lanterns beyond the number
@@ -672,6 +713,8 @@ export function createConstellation(scene, count, { camera, renderer }) {
     // Opening: NAJMA draws itself in the sky (and on the water), then fades back
     // to the faint hint stars. end() stops it at once.
     preview() { previewT = 0; shared.uHint.value = 0; }, // the guide appears as the drawing fades
+    // Opening (ui/awakening.js): no guide at all until NAJMA draws itself.
+    hideHints() { previewT = -1; shared.uPreview.value = 0; shared.uPreviewA.value = 0; shared.uHint.value = 0; },
     endPreview() { previewT = -1; shared.uPreview.value = 0; shared.uPreviewA.value = 0; shared.uHint.value = HINT; },
 
     reset() {
@@ -686,8 +729,11 @@ export function createConstellation(scene, count, { camera, renderer }) {
     },
 
     update(dt, t) {
-      group.position.x = camera.position.x; // "infinitely" far, like the sky
-      group.position.z = camera.position.z;
+      // NAJMA is a FIXED constellation in the world: its figure sits on the 140 m
+      // shell around the anchor (where its water reflection is computed), never
+      // moved with the camera, so it shifts with parallax like any real object.
+      group.position.copy(mirrorAnchor.value);
+      group.scale.setScalar(CELESTIAL_R / C_RADIUS);
       shared.uPixelRatio.value = renderer.getPixelRatio();
       finale += (finaleTarget - finale) * (1 - Math.exp(-1.5 * dt));
       shared.uFinale.value = finale * (0.85 + 0.15 * Math.sin(t * 2.2));

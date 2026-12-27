@@ -8,7 +8,7 @@ import {
 import { reducedMotion } from '../core/quality.js';
 import { makeGlowTexture } from './glow.js';
 import { ABOUT_POS, PAVILION } from './pond.js';
-import { PAVILION_FLOOR_Y } from './lanternSupports.js';
+import { PAVILION_FLOOR_Y, PAVILION_SCALE } from './lanternSupports.js';
 
 export const SHRINE_POS = new Vector3(ABOUT_POS.x, 0, ABOUT_POS.z);
 
@@ -66,8 +66,8 @@ export function createShrine(scene) {
     // The pavilion is now the About landmark: hide the dais, tap the pavilion.
     usePavilion() {
       group.visible = false;
-      hit.center.set(PAVILION.x, PAVILION_FLOOR_Y + 2.6, PAVILION.z);
-      hit.radius = 3.4;
+      hit.center.set(PAVILION.x, PAVILION_FLOOR_Y + 2.6 * PAVILION_SCALE, PAVILION.z);
+      hit.radius = 3.4 * PAVILION_SCALE;
     },
     update(dt, t) {
       if (!group.visible) return;

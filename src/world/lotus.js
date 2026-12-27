@@ -1,5 +1,5 @@
-// Lotus, sparse and natural: ~10 leaves (flat, ruffled, one or two raised and
-// cupped), 2 pink and 2 ivory flowers and 3 closed buds, from the Blender lotus
+// Lotus, natural clusters with more blooms than leaves: open flowers (pink,
+// blush, ivory, some half open), buds at several stages, flat and raised leaves, from the Blender lotus
 // kit (public/models/lotus_kit.glb; source in assets/prototypes/
 // sg_garden_kit_source.blend). Placed by hand, irregularly, by the zigzag
 // bridge, the island, the west cove and the east bank, plus two drifting leaves.
@@ -67,15 +67,21 @@ function placements() {
       return null;
     };
     // open flowers and buds first: they are the point of the cluster
-    const flowers = 1 + (rand() < 0.5 ? 1 : 0);
+    // (v3 balance: more blooms than before, fewer leaves) open flowers in pink,
+    // blush and ivory, some only half open; buds at different stages
+    const flowers = 2 + (rand() < 0.55 ? 1 : 0);
     for (let i = 0; i < flowers; i++) {
-      const at = put(rand() < 0.5 ? 'Kit_FlowerPink' : 'Kit_FlowerIvory', 0.2, 0.9, 1.2, 1.5, 0, 0.06, 0.1, FLOWER_STEM);
-      if (at) blooms.push(at);
+      const at = put(rand() < 0.55 ? 'Kit_FlowerPink' : 'Kit_FlowerIvory', 0.2, 1.1, 1.25, 1.6, 0, 0.08, 0.1, FLOWER_STEM * (0.95 + rand() * 0.3));
+      if (at) { blooms.push(at); out[out.length - 1].push(pickTint(rand), rand() < 0.3); }
     }
-    const buds = 1 + (rand() < 0.5 ? 1 : 0);
-    for (let i = 0; i < buds; i++) put('Kit_Bud', 0.5, 1.4, 0.8, 1.15, 0, 0.1, 0.16, FLOWER_STEM);
+    const buds = 2 + (rand() < 0.5 ? 1 : 0);
+    for (let i = 0; i < buds; i++) {
+      // small closed buds low down, larger ones higher (about to open)
+      const big = rand() < 0.5;
+      put('Kit_Bud', 0.4, 1.5, big ? 1.05 : 0.7, big ? 1.35 : 0.95, 0, 0.1, 0.16, FLOWER_STEM * (big ? 1.15 : 0.9));
+    }
     // pads around them: mostly flat and varied, a few small raised ones further out
-    for (let i = 0; i < leaves; i++) {
+    for (let i = 0; i < Math.round(leaves * 0.65); i++) {
       if (rand() < 0.25) put('Kit_LeafRaised', 0.9, 2.0, 0.45, 0.68, 0.02, 0.12, 0.2, 1, RAISED_GAP);
       else put(rand() < 0.5 ? 'Kit_LeafFlat' : 'Kit_LeafFlat2', 0.3, 2.0, 0.32, 0.8, 0, 0, 0);
     }
@@ -85,7 +91,7 @@ function placements() {
   // first candidates that pass the open-water rules are used (never evenly spaced).
   let heroes = 0;
   for (const [hx, hz, kind] of HERO_CANDIDATES) {
-    if (heroes >= 4) break;
+    if (heroes >= 6) break;
     if (!ok(hx, hz, 2.6)) continue;
     heroes++;
     // A large open bloom held high on its stem, wide pads around (not over) it,
@@ -107,12 +113,18 @@ function placements() {
   return out;
 }
 // [x, z, flower]: foreground shore first, then around the pavilion island.
+// Tints for open flowers: none (as modelled), blush, deeper pink, warm ivory.
+const TINTS = [null, [1.0, 0.86, 0.9], [0.96, 0.72, 0.82], [1.0, 0.97, 0.9]];
+function pickTint(rand) { return TINTS[Math.floor(rand() * TINTS.length)]; }
 const HERO_CANDIDATES = [
   [-9.2, 9.8, 'Kit_FlowerPink'], [-12.5, 2.2, 'Kit_FlowerIvory'],
   [11.8, 3.4, 'Kit_FlowerPink'], [3.2, -26.2, 'Kit_FlowerPink'], [15.6, -27.2, 'Kit_FlowerIvory'],
   [3.6, -35.6, 'Kit_FlowerIvory'], [14.8, -35.0, 'Kit_FlowerPink'],
+  [-16.5, -3.5, 'Kit_FlowerPink'], [12.6, -12.5, 'Kit_FlowerIvory'], [-11.5, -30.5, 'Kit_FlowerPink'],
 ];
 const PLACEMENTS = placements();
+// The hero blooms actually placed ([x, z] each): the opening aims its meteor beside one.
+export const HERO_BLOOMS = PLACEMENTS.filter((p) => /^Kit_Flower/.test(p[0]) && p[4] >= 2.0).map((p) => [p[1], p[3]]);
 
 export function createLotus(scene, settings) {
   const sway = settings.particleScale > 0.4; // high / medium; still on low
@@ -154,9 +166,21 @@ export function createLotus(scene, settings) {
     }
     const m = new Matrix4(), q = new Quaternion(), e = new Euler(), p = new Vector3(), sc = new Vector3();
     const list = [];
-    for (const [name, x, y, z, s, yaw, tx, tz, sy = 1] of PLACEMENTS) {
-      m.compose(p.set(x, y, z), q.setFromEuler(e.set(tx, yaw, tz, 'YXZ')), sc.set(s, s * sy, s));
-      for (const g of kit[name] || []) list.push(g.clone().applyMatrix4(m));
+    for (const [name, x, y, z, s, yaw, tx, tz, sy = 1, tint = null, half = false] of PLACEMENTS) {
+      // half open: the bloom drawn in (narrower, a little taller)
+      const w = half ? 0.72 : 1;
+      m.compose(p.set(x, y, z), q.setFromEuler(e.set(tx, yaw, tz, 'YXZ')), sc.set(s * w, s * sy * (half ? 1.12 : 1), s * w));
+      for (const g of kit[name] || []) {
+        const c = g.clone().applyMatrix4(m);
+        const col = c.getAttribute('color');
+        if (tint && col) {
+          for (let i = 0; i < col.count; i++) {
+            if (col.getX(i) < 0.45) continue; // petals only (leaves / stems keep their green)
+            col.setXYZ(i, col.getX(i) * tint[0], col.getY(i) * tint[1], col.getZ(i) * tint[2]);
+          }
+        }
+        list.push(c);
+      }
     }
     geo = mergeGeometries(list);
     for (const g of list) g.dispose();

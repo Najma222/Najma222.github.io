@@ -12,7 +12,9 @@ export const KIT_HOOKS = {
   eave: { x: 0, y: 3.44, z: 2.96 },     // bracket under the moon pavilion's front eave (pavilion.glb, +z)
 };
 export const ARM_SCALE = 0.88;   // arm / deck kit scale per unit of lantern scale
-export const PAVILION_SCALE = 1.0;   // pavilion.glb is modelled in metres
+// pavilion_v2.glb is modelled in metres; shown 22% larger (2026-12-26) so the Moon
+// Pavilion reads as the garden's landmark from the start view and the boat.
+export const PAVILION_SCALE = 1.22;
 export const CORD = 0.22;        // kit units, scaled with the support
 
 // Lantern origin -> top of its finial, in lantern units (GLB y 1.12, x0.935 + lift 0.1).

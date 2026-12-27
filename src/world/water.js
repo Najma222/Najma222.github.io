@@ -35,6 +35,21 @@ export function spawnRipple(x, z, strength = 1) {
   nextRipple = (nextRipple + 1) % RIPPLE_SLOTS;
 }
 
+// The opening's meteor strike (ui/gardenIntro.js): the lake wakes from the point
+// where the meteor entered the water. uWake = (x, z, start on uClock, strength):
+// a flash pool, concentric silver / warm-gold rings that travel across the lake and
+// a front of star-kissed shimmer behind them. uAwake (0..1) = how much of that
+// shimmer stays once the rings have settled; uGloom (0..1) darkens the lake before
+// the strike so the contrast reads. Shared objects (they survive a tier rebuild).
+export const lakeWake = {
+  uWake: { value: new Vector4(0, 0, -1e4, 0) },
+  uAwake: { value: 0 },
+  uGloom: { value: 0 },
+};
+export function wakeLake(x, z, strength = 1) {
+  lakeWake.uWake.value.set(x, z, rippleUniforms.uClock.value, strength);
+}
+
 // Lantern light on the lake (pools + reflections), written by world/lanterns.js.
 // xyz = lantern position, w = strength (0 = slot unused).
 export const MAX_LANTERN_LIGHTS = 9; // 6 lanterns + the pavilion's shoji + 2 stone lanterns
@@ -74,6 +89,9 @@ uniform vec4 uRipples[${MAX_RIPPLES}];
 uniform vec4 uLanternPos[${MAX_LANTERN_LIGHTS}];
 uniform vec3 uLanternCol[${MAX_LANTERN_LIGHTS}];
 uniform float uClock;
+uniform vec4 uWake;
+uniform float uAwake;
+uniform float uGloom;
 uniform vec3 uMirrorAnchor;
 varying vec3 vWorld;
 
@@ -86,7 +104,7 @@ varying vec3 vWorld;
 // a vertical column under the moon from every viewpoint, never a beam across the
 // pond. (The old fixed lane looked like a searchlight from the side.)
 // Returns 0..1 across the column; widthScale widens it (the glints use a wider mask).
-vec3 moonObject() { return uMirrorAnchor + uMoonDir * 140.0; }
+vec3 moonObject() { return uMoonPos; } // the moon's fixed world point (sky.js updateMoon)
 float moonLane(vec3 v, float widthScale) {
   vec3 obj = moonObject();
   vec3 c = cameraPosition;
@@ -98,12 +116,12 @@ float moonLane(vec3 v, float widthScale) {
   float side = rel.x * ax.y - rel.y * ax.x;
   float mDist = length(m - c.xz);
   // About the same width on screen at every distance (world width grows with it).
-  float width = (0.35 + along * 0.05) * widthScale;
+  float width = (0.5 + along * 0.065) * widthScale;
   float lane = exp(-(side * side) / (width * width));
   // Full from the image out to the far water, thinning toward the viewer.
   float lengthwise = mix(0.45, 1.0, smoothstep(0.25 * mDist, mDist, along))
                    * smoothstep(1.5, 6.0, along) * (1.0 - smoothstep(60.0, 80.0, along));
-  return lane * lengthwise;
+  return lane * lengthwise * uMoonReflect;
 }
 
 // Lantern pools of light + their reflections. The reflection is a streak: narrow
@@ -163,6 +181,48 @@ vec3 ripples(vec2 p) {
     acc.z += e * fade;
   }
   return acc;
+}
+
+// The meteor strike's light on the water (see lakeWake). Everything is centred on
+// the real impact point in world space; returns light to add.
+float wHash(vec2 q) { return fract(sin(dot(q, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 wakeLight(vec2 p, float dist) {
+  float age = uClock - uWake.z;
+  if (uWake.w <= 0.0 || age < 0.0) return vec3(0.0);
+  float d = length(p - uWake.xy);
+  vec3 silver = vec3(0.70, 0.82, 1.0), gold = vec3(1.0, 0.74, 0.42);
+  vec3 c = vec3(0.0);
+  float front = 1e4; // long after the strike the whole lake is "behind the rings"
+  if (age < 14.0) { // the flash and the rings (afterwards only the shimmer is left: cheaper)
+  // the flash: a bright pool where it entered, fading in about a second
+  // (a gentle landing: a soft pool that blooms out slowly rather than a burst)
+  c = mix(silver, vec3(1.0), 0.3) * (0.6 * exp(-d * d / (1.0 + age * 3.0)) * smoothstep(0.0, 0.25, age) * exp(-age * 1.2));
+  // concentric rings, born one after another, travelling out and widening
+  front = 0.0;
+  for (int k = 0; k < 3; k++) {
+    float ak = age - float(k) * 0.6;
+    if (ak <= 0.0) continue;
+    float R = 2.6 * pow(ak, 0.7); // small, slow, calm rings
+    float w = 0.2 + ak * 0.07;
+    float x = (d - R) / w;
+    float band = exp(-x * x) * exp(-ak * 0.5) * (1.0 - float(k) * 0.2) * smoothstep(0.0, 0.3, ak);
+    c += mix(silver, gold, mod(float(k), 2.0) * 0.55) * band * 0.32;
+    if (k == 0) front = R;
+  }
+  }
+  // behind the first ring the water stays awake: a soft silver lift and
+  // star-kissed glints that twinkle (fine cells, a few lit at a time)
+  float lit = 1.0 - smoothstep(front - 4.0, front + 0.5, d);
+  vec2 q = p * 3.2, cell = floor(q);
+  float h = wHash(cell);
+  // one small round glint per lit cell, at a random spot in it (never a square)
+  vec2 off = vec2(wHash(cell + 7.1), wHash(cell + 3.7)) * 0.5 + 0.25;
+  float spot = exp(-dot(fract(q) - off, fract(q) - off) * 90.0);
+  float tw = spot * pow(max(0.0, sin(uTime * (1.3 + h * 2.2) + h * 40.0)), 8.0) * step(0.7, h);
+  float fall = exp(-d * 0.035) * (1.0 - smoothstep(25.0, 70.0, dist));
+  float stay = mix(exp(-age * 0.5), 1.0, uAwake);
+  c += (silver * 0.012 + mix(silver, gold, h) * tw * 0.9) * lit * fall * stay;
+  return c * uWake.w;
 }
 
 // Soft pool of light under the star, plus a glinting reflection of it.
@@ -235,7 +295,10 @@ vec3 moonPath(vec3 v, float sparkle) {
   float lane = moonLane(v, 1.0);
   #ifdef LOOK_BLENDER
   // Narrow and broken: the moon's reflection breaks into vertical dashes.
-  return uMoonColor * lane * (0.045 + 1.5 * sparkle * sparkle);
+  // A soft silver core (so the column always reads) broken into bright dashes.
+  // Slow drifting bands so the column shimmers as a whole, not only per glint.
+  float band = 0.8 + 0.2 * sin(vWorld.z * 1.7 + uTime * 1.3 + sin(vWorld.x * 2.1 + uTime * 0.7));
+  return uMoonColor * lane * (0.3 + 2.6 * sparkle * sparkle) * band;
   #else
   return uMoonColor * lane * (0.035 + 0.38 * sparkle); // soft: a path, not a spotlight
   #endif
@@ -334,14 +397,14 @@ void main() {
   vec3 col = mix(waterBase(dist), refl * vec3(0.78, 0.84, 0.98), clamp(fres * 0.8 + 0.04, 0.0, 0.9));
   #endif
   #ifdef LOOK_BLENDER
-  col += min(moonPath(v, glints(p, dist)) * 0.3 + moonGlint, vec3(${MOON_CAP}));
+  col += min(moonPath(v, glints(p, dist)) * 0.6 + moonGlint, vec3(${MOON_CAP}));
   #else
   col += moonPath(v, glints(p, dist)) * 0.45;
   #endif
   #else
   vec3 col = mix(waterBase(dist), reflectSky(r), fres * ${LOOK_BLENDER ? '0.7' : '0.62'});
   #ifdef LOOK_BLENDER
-  col += min(moonPath(v, glints(p, dist)) * 0.4 + moonGlint, vec3(${MOON_CAP}));
+  col += min(moonPath(v, glints(p, dist)) * 0.75 + moonGlint, vec3(${MOON_CAP}));
   #else
   col += moonPath(v, glints(p, dist));
   #endif
@@ -349,6 +412,8 @@ void main() {
   col += starLight(n, v);
   col += lanternGlow(n, v);
   col += vec3(0.55, 0.7, 0.95) * (rip.z * ${LOOK_BLENDER ? '0.045' : '0.16'});
+  col *= 1.0 - 0.6 * uGloom;
+  col += wakeLight(p, dist);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -369,10 +434,12 @@ void main() {
   // No wave normals here, so the moon's column gets a little more: a soft silver
   // lane under brighter broken highlights (still a trail, not a white stripe).
   float gl = glints(vWorld.xz, dist);
-  col += moonPath(v, gl) * 1.15 + uMoonColor * moonLane(v, 0.5) * (0.01 + 0.035 * gl);
+  col += min(moonPath(v, gl) * 1.3 + uMoonColor * moonLane(v, 0.5) * (0.02 + 0.05 * gl), vec3(0.95)); // no bloom on low: may go brighter
   col += starLight(vec3(0.0, 1.0, 0.0), v);
   col += lanternGlow(vec3(0.0, 1.0, 0.0), v);
   col += vec3(0.55, 0.75, 0.95) * (ripples(vWorld.xz).z * ${LOOK_BLENDER ? '0.12' : '0.32'}); // crests only, no normals
+  col *= 1.0 - 0.6 * uGloom;
+  col += wakeLight(vWorld.xz, dist);
   gl_FragColor = vec4(haze(col, dist), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -391,6 +458,7 @@ export function createWater(scene, settings, reflection = null) {
     ...lakeLight,
     ...rippleUniforms,
     ...lanternLights,
+    ...lakeWake,
     uTime: { value: 0 },
     // Deep navy / indigo (CLAUDE.md): dark near the camera, a little lighter far
     // away where it melts into the horizon haze. The sky / moon reflection does

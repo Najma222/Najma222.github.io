@@ -29,10 +29,11 @@
     <!-- The garden's models start downloading with the page, in parallel with the scripts. -->
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/lantern_v2.glb" />
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/garden_kit.glb" />
-    <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/pavilion.glb" />
+    <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/pavilion_v2.glb" />
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/boat_v2.glb" />
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/lotus_kit.glb" />
-    <link rel="preload" as="image" href="%BASE_URL%textures/moon.webp" />
+    <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/cherry_kit_v3.glb" />
+    <link rel="preload" as="image" crossorigin="anonymous" href="%BASE_URL%textures/moon.webp" />
     <!-- Opening styles inline: they paint instantly, before any script or CSS file.
          The garden itself is the backdrop: before its first frame a night-sky gradient
          stands in (#loader .ld-veil), then it fades and only a soft shade for the text
@@ -86,15 +87,52 @@
       #loader .ld-enter:hover{ box-shadow:0 6px 34px rgba(255,170,80,.6); }
       #loader .ld-free{ border:1px solid rgba(245,245,250,.45); color:#f5f5fa; background:rgba(8,10,28,.45); }
       #loader .ld-free:hover{ border-color:#ffcf8a; color:#ffcf8a; }
-      #loader .ld-enter:focus-visible, #loader .ld-free:focus-visible, #loader .ld-recover button:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
+      #loader .ld-enter:focus-visible, #loader .ld-free:focus-visible, #loader .ld-recover .ld-list:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
       #loader .opening-cue{ margin:14px 0 0; font:12px 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.12em; color:#ffcf8a; opacity:.85; }
       #loader .opening-cue[hidden]{ display:none; }
       #loader .ld-recover{ margin:16px 0 0; font-size:14px; color:#d5d8e6; }
       #loader .ld-recover[hidden]{ display:none; }
-      #loader .ld-recover button{ min-height:44px; margin-left:6px; padding:8px 14px; border-radius:8px; cursor:pointer;
+      #loader .ld-recover .ld-list{ display:inline-flex; align-items:center; text-decoration:none; color:inherit; }
+      #loader .ld-recover .ld-list{ min-height:44px; margin-left:6px; padding:8px 14px; border-radius:8px; cursor:pointer;
         border:1px solid rgba(79,216,232,.6); background:rgba(8,10,28,.6); color:#f5f5fa; font:inherit; }
       @keyframes ldIn{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
+      #loader a.ld-free{ display:inline-flex; align-items:center; justify-content:center; text-decoration:none; box-sizing:border-box; }
+      #loader .ld-roam{ min-height:44px; padding:10px 12px; border:0; background:none; cursor:pointer; color:#c3c7d8;
+        font:400 14px/1 Inter, system-ui, sans-serif; text-decoration:underline; text-underline-offset:4px; text-decoration-color:rgba(255,207,138,.5); }
+      #loader .ld-roam:hover{ color:#ffcf8a; }
+      #loader .ld-roam:focus-visible, #loader a.ld-free:focus-visible, #loader .aw-skip:focus-visible, #loader .aw-sound:focus-visible, #loader .aw-site:focus-visible, #loader .aw-cue:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
+      /* The Awakening (ui/awakening.js): only the lotus, a quiet invitation and Skip.
+         The title and the choices come back at the end of the sequence. */
+      #loader.awakening .ld-panel, #loader.awakening .ld-shade{ opacity:0; pointer-events:none; }
+      #loader .aw-bar{ position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); left:calc(12px + var(--safe-l)); display:flex; flex-wrap:wrap; gap:8px; max-width:calc(100vw - 150px); }
+      #loader .aw-skip, #loader .aw-site, #loader .aw-sound{ min-height:44px; padding:10px 16px; border-radius:999px; cursor:pointer; box-sizing:border-box;
+        display:inline-flex; align-items:center; font:500 13px/1 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing:.04em;
+        color:#f5f5fa; background:rgba(8,10,28,.42); border:1px solid rgba(245,245,250,.35); text-decoration:none;
+        text-shadow:0 1px 8px rgba(0,0,0,.6); }
+      #loader .aw-skip:hover, #loader .aw-site:hover, #loader .aw-sound:hover{ border-color:#ffcf8a; color:#ffcf8a; }
+      #loader .aw-cue{ position:absolute; left:50%; bottom:calc(clamp(28px,9vh,90px) + var(--safe-b)); transform:translateX(-50%);
+        display:flex; flex-direction:column; align-items:center; gap:14px; padding:10px 18px; border:0; background:none; cursor:pointer;
+        color:#ffe7c2; font:400 13px/1.3 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.16em; text-transform:uppercase;
+        text-shadow:0 1px 10px rgba(0,0,0,.8); opacity:0; transition:opacity 1.2s ease; }
+      #loader.aw-cue-on .aw-cue{ opacity:.95; }
+      #loader.aw-playing .aw-cue{ opacity:0; pointer-events:none; transition-duration:.5s; }
+      #loader .aw-ring{ width:34px; height:34px; border-radius:50%; border:1px solid rgba(255,214,160,.85);
+        box-shadow:0 0 18px rgba(255,190,120,.45); animation:awPulse 2.4s ease-in-out infinite; }
+      @keyframes awPulse{ 0%,100%{ transform:scale(.8); opacity:.5; } 50%{ transform:scale(1.15); opacity:1; } }
+      #loader.awakening{ cursor:pointer; }
+      @media (max-width:560px){ #loader .aw-site{ display:none; } }
+      @media (max-width:700px){ #loader .aw-cue{ font-size:11px; letter-spacing:.12em; width:84vw; text-align:center; } }
       /* Entering: the text slides away, the shade fades, the element is removed. */
+      /* The Starfall Awakening (ui/starfall.js): the title arrives as starlight. */
+      #loader.starfall .loader-name{ text-transform:uppercase; font-weight:500; letter-spacing:.12em; font-size:clamp(26px,3.6vw,50px); line-height:1.12;
+        background:linear-gradient(180deg,#ffffff 0%,#f5f0ff 45%,#ffd9a0 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
+        text-shadow:none; filter:drop-shadow(0 0 18px rgba(170,200,255,.35)); }
+      #loader.starfall.ready .loader-name{ animation:sfTitle 1.5s cubic-bezier(.2,.7,.2,1) both; }
+      #loader.starfall.ready .loader-kicker{ animation:ldIn .9s ease .2s both; }
+      @keyframes sfTitle{ from{ opacity:0; letter-spacing:.5em; filter:blur(8px) drop-shadow(0 0 30px rgba(170,200,255,.8)); }
+        to{ opacity:1; letter-spacing:.12em; filter:blur(0) drop-shadow(0 0 18px rgba(170,200,255,.35)); } }
+      @media (min-width:701px){ #loader.starfall .ld-text{ max-width:min(700px, 50vw); } #loader.starfall .loader-name{ font-size:clamp(24px,2.6vw,42px); } }
+      @media (max-width:700px){ #loader.starfall .loader-name{ font-size:clamp(24px,7.4vw,34px); letter-spacing:.08em; } }
       #loader.leaving .ld-panel{ opacity:0; transform:translateY(24px); }
       #loader.leaving .ld-shade, #loader.leaving .ld-veil{ opacity:0; }
       /* Wide screens: the title sits low on the left over open water and the
@@ -166,7 +204,7 @@
           <span class="ld-stage">Preparing the garden…</span>
         </div>
         <div class="loader-actions opening-actions"></div>
-        <p class="ld-recover" hidden>The garden is taking longer than usual.<button type="button" class="ld-list">View the portfolio as a list</button></p>
+        <p class="ld-recover" hidden>The garden is taking longer than usual.<a class="ld-list" href="website/">Open the portfolio website</a></p>
         </div>
       </div>
     </section>

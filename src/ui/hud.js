@@ -84,19 +84,50 @@ export function createHud(root, { destinations, onJump }) {
   });
   addEventListener('pointerdown', (e) => { if (!wrap.contains(e.target)) closeMenu(); });
 
-  // --- first-load hint ---
-  const hint = el('p', 'hint glass', coarse
-    ? 'Tap or drag on the water to glide'
-    : 'WASD / arrow keys, or click the water to glide');
+  // --- first-visit guide: a small card (move, look, board the boat, sail, leave).
+  // Shown once per browser after the opening (then only from the "?" button),
+  // dismissible, never over the opening's title. Fades by itself after 14 s.
+  const hint = el('section', 'hint glass');
+  hint.setAttribute('aria-label', 'How to explore the garden');
+  const rows = coarse ? [
+    ['Glide', 'Tap or drag on the water'],
+    ['Look around', 'Drag with two fingers'],
+    ['Boat', 'Tap the boat to board'],
+    ['Sail', 'Swipe up / down between stops'],
+    ['Step off', 'Tap the water or “Leave the boat”'],
+  ] : [
+    ['Glide', 'W A S D / arrow keys, or click the water'],
+    ['Look around', 'Right-drag, or Q / E · R re-centres'],
+    ['Boat', 'Click the boat to board'],
+    ['Sail', 'Scroll, or ↑ ↓ / Space between stops'],
+    ['Step off', 'Esc, “Leave the boat”, or click the water'],
+  ];
+  const head = el('p', 'hint-title', 'Explore the garden');
+  const dl = el('dl', 'hint-rows');
+  for (const [k, v] of rows) dl.append(el('dt', '', k), el('dd', '', v));
+  const gotIt = el('button', 'hint-ok', 'Got it');
+  gotIt.type = 'button';
+  hint.append(head, dl, gotIt);
   hint.hidden = true;
   let hintTimer = 0;
+  const helpBtn = el('button', 'btn bare help-btn');
+  helpBtn.type = 'button';
+  helpBtn.setAttribute('aria-label', 'How to explore');
+  helpBtn.title = 'How to explore';
+  const helpIcon = el('span', 'icon', '?');
+  helpIcon.setAttribute('aria-hidden', 'true');
+  helpBtn.append(helpIcon);
+  const seen = () => { try { return localStorage.getItem('sg-guide-seen') === '1'; } catch { return false; } };
+  const markSeen = () => { try { localStorage.setItem('sg-guide-seen', '1'); } catch { /* private mode */ } };
 
   root.append(progress, arrow, hint, wrap);
+  gotIt.addEventListener('click', () => api.hideHint());
+  helpBtn.addEventListener('click', () => { if (hint.hidden || hint.classList.contains('fade')) api.showHint(true); else api.hideHint(); });
 
   const proj = new Vector3();
   let arrowX = -1, arrowY = -1, arrowA = 0, arrowShown = false;
 
-  return {
+  const api = {
     setProgress(lit, total) {
       progressText.textContent = `${lit} / ${total} lanterns lit`;
     },
@@ -104,10 +135,15 @@ export function createHud(root, { destinations, onJump }) {
     setLit(flags) {
       for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('is-lit', !!flags[i]);
     },
-    showHint() {
+    helpButton: helpBtn,
+    // force: from the "?" button (otherwise only the first visit shows it)
+    showHint(force = false) {
+      if (!force && seen()) return;
+      markSeen();
+      hint.classList.remove('fade');
       hint.hidden = false;
       clearTimeout(hintTimer);
-      hintTimer = setTimeout(() => this.hideHint(), 9000);
+      hintTimer = setTimeout(() => this.hideHint(), 14000);
     },
     hideHint() {
       if (hint.hidden) return;
@@ -143,4 +179,5 @@ export function createHud(root, { destinations, onJump }) {
       if (show !== arrowShown) { arrowShown = show; arrow.hidden = !show; }
     },
   };
+  return api;
 }

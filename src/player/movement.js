@@ -26,7 +26,7 @@ const KEYMAP = {
 
 const isTyping = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
-export function createMovement({ star, camera, canvas, interceptTap = null }) {
+export function createMovement({ star, camera, canvas, interceptTap = null, viewYaw = () => 0 }) {
   const vel = new Vector3();
   const desired = new Vector3();
   const target = new Vector3();
@@ -66,6 +66,17 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
   const water = new Plane(new Vector3(0, 1, 0), 0);
   const hit = new Vector3();
   let activePointer = null;
+  // touches on the canvas right now (two fingers = look around, never a glide)
+  let touches = 0;
+  const touchDown = (e) => { if (e.pointerType === 'touch') touches++; };
+  const touchUp = (e) => {
+    if (e.pointerType !== 'touch') return;
+    touches = Math.max(0, touches - 1);
+    if (touches > 0 && activePointer !== null) { hasTarget = false; activePointer = null; }
+  };
+  canvas.addEventListener('pointerdown', touchDown, true);
+  canvas.addEventListener('pointerup', touchUp, true);
+  canvas.addEventListener('pointercancel', touchUp, true);
 
   function setRay(e) {
     const rect = canvas.getBoundingClientRect();
@@ -86,6 +97,7 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
 
   function onDown(e) {
     if (!star.controlEnabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (e.pointerType === 'touch' && touches > 1) { hasTarget = false; activePointer = null; return; } // two fingers: looking around
     // Taps on scene objects (lanterns) are handled by their owner instead.
     setRay(e);
     if (interceptTap?.(raycaster.ray)) return;
@@ -143,7 +155,10 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
         onArrive = null; // the player took over
         speedCap = MAX_SPEED;
         const len = Math.hypot(ix, iz);
-        desired.set((ix / len) * MAX_SPEED, 0, (iz / len) * MAX_SPEED);
+        // camera-relative: rotate the input by the look-around yaw
+        const yw = viewYaw(), c = Math.cos(yw), s = Math.sin(yw);
+        const lx = ix / len, lz = iz / len;
+        desired.set((lx * c - lz * s) * MAX_SPEED, 0, (lx * s + lz * c) * MAX_SPEED);
       } else if (hasTarget) {
         const dx = target.x - p.x, dz = target.z - p.z;
         const d = Math.hypot(dx, dz);
@@ -206,6 +221,9 @@ export function createMovement({ star, camera, canvas, interceptTap = null }) {
       canvas.removeEventListener('pointermove', onMove);
       canvas.removeEventListener('pointerup', onUp);
       canvas.removeEventListener('pointercancel', onUp);
+      canvas.removeEventListener('pointerdown', touchDown, true);
+      canvas.removeEventListener('pointerup', touchUp, true);
+      canvas.removeEventListener('pointercancel', touchUp, true);
     },
   };
 }

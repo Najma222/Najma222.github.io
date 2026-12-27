@@ -1,5 +1,7 @@
-// Damped follow camera: slightly above and behind the star, always facing -z
-// (toward the moon), so keyboard directions stay screen-relative. Framing
+// Damped follow camera: slightly above and behind the star, facing -z (toward the
+// moon) by default. The visitor may look around (right-drag, Q / E, two-finger
+// drag: addLook): the camera orbits the star up to +-75 deg (pitch -8..+18 deg) and
+// keyboard directions follow the view (movement.js reads lookYaw). Framing
 // (FOV + pull-back) comes from core/framing.js, so portrait screens see more.
 import { Vector3 } from 'three';
 import { framing } from '../core/framing.js';
@@ -39,9 +41,20 @@ export function createFollowCam(camera, star) {
   let wide = 0;        // 1 = loading-screen framing, 0 = hero framing
   let rampT = -1;      // >= 0 while ramping in
   const fr = { fov: 55, back: 0, up: 0, yaw: 0 };
+  const MAX_YAW = 1.31, MIN_PITCH = -0.14, MAX_PITCH = 0.31;
+  let yawT = 0, pitchT = 0, yaw = 0, pitch = 0; // look-around: target and eased
 
   return {
     get active() { return active; },
+    get lookYaw() { return yaw; },
+    // Look around (radians, + = right / up). Clamped; eased in update().
+    addLook(dYaw, dPitch) {
+      yawT = Math.max(-MAX_YAW, Math.min(MAX_YAW, yawT + dYaw));
+      pitchT = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchT + dPitch));
+      if (reducedMotion) { yaw = yawT; pitch = pitchT; }
+    },
+    resetLook() { yawT = 0; pitchT = 0; if (reducedMotion) { yaw = 0; pitch = 0; } },
+    get looking() { return Math.abs(yawT) > 0.02 || Math.abs(pitchT) > 0.02; },
     // Take over from the intro's camera without a jump.
     start(fromLook) {
       look.copy(fromLook);
@@ -76,9 +89,14 @@ export function createFollowCam(camera, star) {
       }
       const p = star.position;
       const rates = director ? director(want, wantLook, f, dt) : null;
+      const kl = 1 - Math.exp(-8 * dt);
+      yaw += (yawT - yaw) * kl; pitch += (pitchT - pitch) * kl;
       if (!rates) {
-        want.set(p.x, p.y + ABOVE + f.up, p.z + BEHIND + f.back);
-        wantLook.set(p.x + Math.tan(f.yaw) * (LOOK_AHEAD + BEHIND + f.back), p.y + LOOK_UP + tilt * TILT_UP, p.z - LOOK_AHEAD);
+        // orbit around the star: forward = (sin yaw, -cos yaw), right = (cos yaw, sin yaw)
+        const sy = Math.sin(yaw), cy = Math.cos(yaw), back = BEHIND + f.back;
+        const side = Math.tan(f.yaw) * (LOOK_AHEAD + back);
+        want.set(p.x - sy * back, p.y + ABOVE + f.up, p.z + cy * back);
+        wantLook.set(p.x + sy * LOOK_AHEAD + cy * side, p.y + LOOK_UP + tilt * TILT_UP + Math.tan(pitch) * LOOK_AHEAD, p.z - cy * LOOK_AHEAD + sy * side);
       }
       // While ramping the camera rides the curve tightly (the speed ramp IS the ease).
       camera.position.lerp(want, 1 - Math.exp(-(fast ? 14 : rates ? rates.pos : POS_RATE) * dt));

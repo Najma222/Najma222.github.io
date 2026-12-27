@@ -1,7 +1,7 @@
 // Garden life: the cherry trees and vegetation modelled in Blender
-// (public/models/garden/cherry_kit_v2.glb; source assets/prototypes/
-// sg_cherry_vegetation_kit_v2.blend, generator assets/prototypes/scripts/
-// sg_cherry_kit_v2.py), plus drifting blossom petals and slow layered mist.
+// (public/models/garden/cherry_kit_v3.glb; source assets/prototypes/
+// sg_cherry_vegetation_kit_v3.blend, generator assets/prototypes/scripts/
+// sg_cherry_kit_v3.py, which reuses v2 / v1), plus drifting blossom petals and slow layered mist.
 //   - a hero cherry on the east bank framing the garden, its long limbs reaching
 //     over the water; a rounder medium tree by the pavilion; small trees on the far
 //     west shore and the distant north-east bank;
@@ -11,11 +11,10 @@
 //     azalea mounds and ground cover, in natural groups: thick at the landings and
 //     the tree feet, thin elsewhere, never in open water;
 //   - petals that leave the trees and drift through the foreground and over the pond;
-//   - three slow mist layers over the pond.
-// Draw calls: trees 3 per tree, plants 1 per kind (instanced), petals 1, mist 2-3.
+// Draw calls: trees 3 per tree, plants 1 per kind (instanced), petals 1.
 // The kit is meshopt-compressed; its normals are computed here.
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedMesh, Mesh,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Mesh,
   MeshLambertMaterial, Object3D, PlaneGeometry, Points, ShaderMaterial,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -26,7 +25,7 @@ import { groundAt } from './shore.js';
 import { REFLECT_LAYER } from './layers.js';
 import { BRIDGE, ISLAND, PAVILION, PIER, SHORE_POINTS, ZIGZAG, LANTERN_SLOTS, navDist, waterDist } from './pond.js';
 
-const KIT_URL = `${import.meta.env.BASE_URL}models/garden/cherry_kit_v2.glb`;
+const KIT_URL = `${import.meta.env.BASE_URL}models/garden/cherry_kit_v3.glb`;
 
 // [piece, x, z, scale, yaw (radians; the kit's trees lean toward +x)]
 export const TREES = [
@@ -39,6 +38,20 @@ export const TREES = [
   ['Cherry_Medium', 5.3, -32.6, 1.3, Math.PI + 0.25],
   ['Cherry_Small', -24.5, -31.5, 1.4, -0.35],          // the far west shore, behind the pier
   ['Cherry_Small', 17, -44, 1.55, Math.PI - 0.4],      // the distant north-east bank, behind the bridge
+  // v3 additions: a broad, low tree on the far north shore (behind the far water,
+  // under NAJMA, clear of the moon), slender young trees on the west bank (seen from
+  // the boat's west loop) and the south-east bank.
+  ['Cherry_Wide', -7.5, -47.5, 1.5, 0.3],
+  ['Cherry_Young', -27.5, -8.5, 1.35, -0.6],
+  ['Cherry_Young', 21.5, 6.5, 1.25, Math.PI + 0.5],
+  // More presence and depth (2026-12-26): a medium tree on the far west shore
+  // (background, left of the start view), a second hero-shaped tree on the west
+  // bank whose limbs reach east over the water (seen from the boat's west loop and
+  // when roaming), and a young tree on the east bank between the hero and the bridge
+  // (middle distance). All on land 1.5-3.5 m from the water, clear of the moon.
+  ['Cherry_Medium', -16, -40, 1.35, 0.15],
+  ['Cherry_Hero', -20, 2.5, 1.3, 0.1],
+  ['Cherry_Young', 24.5, -25.5, 1.2, Math.PI - 0.2],
 ];
 
 // Plants keep away from the open water in front of every lantern (its view and
@@ -65,7 +78,7 @@ void main() {
   vA = smoothstep(0.0, 0.1, k) * (1.0 - smoothstep(0.88, 1.0, k));
   vSpin = t * 2.0;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
-  gl_PointSize = aSeed.w * uPixelRatio * (26.0 / -mv.z);
+  gl_PointSize = aSeed.w * uPixelRatio * (38.0 / -mv.z);
   gl_Position = projectionMatrix * mv;
 }
 `;
@@ -78,47 +91,80 @@ void main() {
   c = vec2(c.x * co - c.y * s, c.x * s + c.y * co);   // tumbling
   float flip = abs(cos(vSpin * 0.63));                  // and turning over: edge-on now and then
   c.x /= max(flip, 0.22);
-  float a = smoothstep(0.5, 0.2, length(c * vec2(1.0, 1.8))) * vA * 0.85; // a small oval petal
+  // a small petal: an oval with a notched tip (sakura), not a dot
+  vec2 pc = c * vec2(1.0, 1.9);
+  float notch = smoothstep(0.06, 0.0, abs(c.x)) * smoothstep(0.12, 0.26, c.y);
+  float a = smoothstep(0.5, 0.26, length(pc + vec2(0.0, 0.04 * sign(c.y)))) * (1.0 - notch) * vA * 0.95;
   if (a < 0.02) discard;
   // moonlit sakura: paler as the petal faces the viewer, deeper rose edge-on
-  gl_FragColor = vec4(mix(vec3(0.82, 0.55, 0.66), vec3(0.97, 0.78, 0.86), flip), a);
+  gl_FragColor = vec4(mix(vec3(0.78, 0.42, 0.56), vec3(0.98, 0.7, 0.8), flip) * 1.1, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-const MIST_VERT = /* glsl */ `
-varying vec3 vWorld;
+// Petals near the viewer: a 16 x 6 x 16 m box that wraps around a point 7 m ahead
+// of the camera, drifting with the breeze (toward -x) and slowly falling.
+const NEAR_PETAL_VERT = /* glsl */ `
+attribute vec4 aSeed; // phase, speed, sway, size
+uniform float uTime;
+uniform float uPixelRatio;
+varying float vA;
+varying float vSpin;
 void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vWorld = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
+  float t = uTime * aSeed.y + aSeed.x;
+  vec3 fwd = -vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
+  vec3 centre = cameraPosition + vec3(fwd.x, 0.0, fwd.z) * 7.0;
+  vec3 box = vec3(16.0, 6.0, 16.0);
+  vec3 p = position + vec3(-t * 0.9 + sin(t * 1.1) * aSeed.z, -t * 0.35 + sin(t * 0.7) * 0.2, cos(t * 0.8) * aSeed.z * 0.6);
+  vec3 rel = mod(p - centre + box * 0.5, box) - box * 0.5;
+  vec3 w = centre + rel;
+  w.y = max(w.y, cameraPosition.y - 2.6);
+  // fade at the edges of the box (no popping) and right in front of the lens
+  vec3 e = abs(rel) / (box * 0.5);
+  vA = (1.0 - smoothstep(0.7, 1.0, max(e.x, max(e.y, e.z)))) * 0.9;
+  vSpin = t * 2.2;
+  vec4 mv = viewMatrix * vec4(w, 1.0);
+  vA *= smoothstep(2.0, 4.5, -mv.z);
+  gl_PointSize = min(aSeed.w * uPixelRatio * (38.0 / max(-mv.z, 0.5)), 48.0 * uPixelRatio);
+  gl_Position = projectionMatrix * mv;
 }
 `;
-const MIST_FRAG = /* glsl */ `
+// Petals on the water: each turns and drifts in a slow loop (shader only).
+const FLOAT_PETAL_VERT = /* glsl */ `
+attribute vec2 aSeed; // phase, tint
 uniform float uTime;
-uniform vec3 uColor;
-uniform float uStrength;
-uniform vec2 uDrift;
-uniform vec2 uZ;      // fades in below uZ.x and out toward uZ.y (world z)
-varying vec3 vWorld;
+varying vec2 vUv;
+varying float vTint;
 void main() {
-  // Long low wisps lying along the water (stretched across the view), drifting slowly.
-  vec2 p = vWorld.xz * vec2(0.055, 0.2) + uDrift * uTime;
-  // Soft drifting banks: a few sines, no texture.
-  float n = sin(p.x * 1.7 + sin(p.y * 1.3 + uTime * 0.03) * 1.5) * 0.5 + 0.5;
-  n *= sin(p.y * 2.3 - p.x * 0.6 + uTime * 0.02) * 0.5 + 0.5;
-  n = smoothstep(0.12, 0.85, n);
-  float zf = smoothstep(uZ.x, uZ.x - 8.0, vWorld.z) * (1.0 - smoothstep(uZ.y + 8.0, uZ.y, vWorld.z));
-  float side = 1.0 - smoothstep(18.0, 30.0, abs(vWorld.x));
-  float near = smoothstep(2.0, 9.0, distance(vWorld.xz, cameraPosition.xz)); // never a sheet on the lens
-  float a = n * zf * side * near * uStrength;
-  if (a < 0.004) discard;
-  gl_FragColor = vec4(uColor, a);
+  vUv = uv; vTint = aSeed.y;
+  float t = uTime * 0.05 + aSeed.x;
+  float a = uTime * 0.04 * (aSeed.y - 0.5) + aSeed.x;
+  vec3 p = vec3(position.x * cos(a) - position.z * sin(a), position.y, position.x * sin(a) + position.z * cos(a));
+  vec4 w = instanceMatrix * vec4(p, 1.0);
+  w.x += sin(t) * 0.7 - uTime * 0.0;
+  w.z += cos(t * 0.8) * 0.45;
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * w;
+}
+`;
+const FLOAT_PETAL_FRAG = /* glsl */ `
+varying vec2 vUv;
+varying float vTint;
+void main() {
+  vec2 c = vUv * 2.0 - 1.0;
+  float a = smoothstep(1.0, 0.7, length(c * vec2(1.0, 1.15))) * 0.92;
+  if (a < 0.02) discard;
+  vec3 col = mix(vec3(0.76, 0.44, 0.58), vec3(0.96, 0.72, 0.8), vTint) * 0.8;
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
+
+// The falling petals run on their own clock, so a gust (gust()) can hurry them
+// along for a moment: the opening's "magical breeze" after the meteor lands.
+const uPetalTime = { value: 0 };
+let gustV = 0;
 
 export function createGardenLife(scene, settings, renderer) {
   const rand = mulberry32(0xc4e2a);
@@ -242,19 +288,19 @@ export function createGardenLife(scene, settings, renderer) {
 
   // --- petals: they leave the big tree and drift across the foreground ---
   // Most leave the hero tree (foreground); some leave the island tree (over the pond).
-  const petalCount = Math.round((reducedMotion ? 12 : 56) * Math.max(0.45, s));
+  const petalCount = Math.round((reducedMotion ? 18 : 150) * Math.max(0.5, s));
   const pPos = new Float32Array(petalCount * 3);
   const pSeed = new Float32Array(petalCount * 4);
   for (let i = 0; i < petalCount; i++) {
     const w = rand();
-    if (w < 0.22) {
+    if (w < 0.25) {
       // carried by the breeze into the foreground of the start view (every screen
       // shape sees these, portrait phones included)
       pPos[i * 3] = -4 + rand() * 13;
       pPos[i * 3 + 1] = 3.5 + rand() * 2.5;
       pPos[i * 3 + 2] = -2 + rand() * 9;
     } else {
-      const src = w < 0.8 ? TREES[0] : TREES[1];
+      const src = w < 0.62 ? TREES[0] : w < 0.82 ? TREES[1] : TREES[2 + (i % (TREES.length - 2))];
       const big = src === TREES[0];
       pPos[i * 3] = src[1] - (big ? 2 + rand() * 7 : rand() * 4);
       pPos[i * 3 + 1] = (big ? 4.5 : 3.2) + rand() * (big ? 4 : 2.5);
@@ -263,13 +309,13 @@ export function createGardenLife(scene, settings, renderer) {
     pSeed[i * 4] = rand() * 40;
     pSeed[i * 4 + 1] = (0.16 + rand() * 0.2) * (reducedMotion ? 0.4 : 1);
     pSeed[i * 4 + 2] = 0.3 + rand() * 0.8;
-    pSeed[i * 4 + 3] = 2.4 + rand() * 1.8;
+    pSeed[i * 4 + 3] = 2.6 + rand() * 2.4;
   }
   const petalGeo = new BufferGeometry();
   petalGeo.setAttribute('position', new BufferAttribute(pPos, 3));
   petalGeo.setAttribute('aSeed', new BufferAttribute(pSeed, 4));
   const petalMat = new ShaderMaterial({
-    uniforms: { uTime, uPixelRatio: { value: 1 }, uFall: { value: 6 } },
+    uniforms: { uTime: uPetalTime, uPixelRatio: { value: 1 }, uFall: { value: 6 } },
     vertexShader: PETAL_VERT, fragmentShader: PETAL_FRAG,
     transparent: true, depthWrite: false,
   });
@@ -278,30 +324,64 @@ export function createGardenLife(scene, settings, renderer) {
   petals.frustumCulled = false;
   disposables.push(petalGeo, petalMat);
 
-  // --- layered mist: a far bank, a middle drift, a thin low veil (high only) ---
-  const mistGeo = new PlaneGeometry(64, 60);
-  mistGeo.rotateX(-Math.PI / 2);
-  disposables.push(mistGeo);
-  const layers = [
-    { y: 1.4, z: -30, color: [0.3, 0.32, 0.52], k: 0.26, drift: [0.03, 0.004], zr: [-14, -50] },
-    { y: 0.6, z: -22, color: [0.28, 0.3, 0.5], k: 0.28, drift: [-0.024, 0.006], zr: [-6, -44] },
-    { y: 0.25, z: -8, color: [0.26, 0.28, 0.46], k: 0.16, drift: [0.018, -0.004], zr: [6, -26] },
-  ].slice(0, s > 0.8 ? 3 : 2);
-  for (const L of layers) {
-    const mat = new ShaderMaterial({
-      uniforms: {
-        uTime, uColor: { value: new Color(...L.color) }, uStrength: { value: L.k * (s > 0.4 ? 1 : 0.8) },
-        uDrift: { value: L.drift }, uZ: { value: L.zr },
-      },
-      vertexShader: MIST_VERT, fragmentShader: MIST_FRAG,
-      transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending,
-    });
-    const m = add(new Mesh(mistGeo, mat));
-    m.name = 'mist';
-    m.position.set(0, L.y, L.z);
-    m.renderOrder = 2;
-    disposables.push(mat);
+  // A few petals always drift past the viewer, wherever the camera is: they live in
+  // a box that wraps around a point a little ahead of the camera (shader only).
+  const nearCount = Math.round((reducedMotion ? 6 : 28) * Math.max(0.4, s));
+  const nPos = new Float32Array(nearCount * 3), nSeed = new Float32Array(nearCount * 4);
+  for (let i = 0; i < nearCount; i++) {
+    nPos.set([rand() * 16, rand() * 6, rand() * 16], i * 3);
+    nSeed.set([rand() * 40, 0.5 + rand() * 0.6, 0.4 + rand() * 0.9, 2.6 + rand() * 2.2], i * 4);
   }
+  const nearGeo = new BufferGeometry();
+  nearGeo.setAttribute('position', new BufferAttribute(nPos, 3));
+  nearGeo.setAttribute('aSeed', new BufferAttribute(nSeed, 4));
+  const nearMat = new ShaderMaterial({
+    uniforms: { uTime: uPetalTime, uPixelRatio: { value: 1 } },
+    vertexShader: NEAR_PETAL_VERT, fragmentShader: PETAL_FRAG, transparent: true, depthWrite: false,
+  });
+  const nearPetals = add(new Points(nearGeo, nearMat));
+  nearPetals.name = 'petals:near';
+  nearPetals.frustumCulled = false;
+  disposables.push(nearGeo, nearMat);
+
+  // Petals that have landed: lying on the water, turning and drifting slowly
+  // (thickest under the trees, a scatter over the pond and the foreground).
+  const floatCount = Math.round((reducedMotion ? 60 : 170) * Math.max(0.45, s));
+  const fGeo = new PlaneGeometry(0.11, 0.075).rotateX(-Math.PI / 2);
+  const fMat = new ShaderMaterial({
+    uniforms: { uTime }, vertexShader: FLOAT_PETAL_VERT, fragmentShader: FLOAT_PETAL_FRAG,
+    transparent: true, depthWrite: false, side: DoubleSide,
+  });
+  const floating = new InstancedMesh(fGeo, fMat, floatCount);
+  const fo = new Object3D();
+  const fSeed = new Float32Array(floatCount * 2);
+  let placed = 0;
+  for (let tries = 0; placed < floatCount && tries < floatCount * 30; tries++) {
+    const w = rand();
+    let x, z;
+    if (w < 0.55) {
+      const src = w < 0.35 ? TREES[0] : TREES[1 + Math.floor(rand() * (TREES.length - 1))];
+      x = src[1] + (rand() - 0.65) * 12; z = src[2] + (rand() - 0.5) * 10;
+    } else if (w < 0.8) { x = -8 + rand() * 18; z = -2 + rand() * 14; }       // the start view's foreground
+    else { x = -22 + rand() * 44; z = -40 + rand() * 50; }
+    if (waterDist(x, z) < 0.4) continue;
+    fo.position.set(x, 0.012, z);
+    fo.rotation.set(0, rand() * Math.PI * 2, 0);
+    const sc = 0.7 + rand() * 0.8;
+    fo.scale.set(sc, 1, sc);
+    fo.updateMatrix();
+    floating.setMatrixAt(placed, fo.matrix);
+    fSeed.set([rand() * 50, rand()], placed * 2);
+    placed++;
+  }
+  floating.count = placed;
+  fGeo.setAttribute('aSeed', new InstancedBufferAttribute(fSeed, 2));
+  floating.name = 'petals:water';
+  floating.frustumCulled = false;
+  add(floating);
+  disposables.push(fGeo, fMat, { dispose: () => floating.dispose() });
+
+  // (The mist moved to world/atmosphere.js: pond layers, lake banks, puffs.)
 
   // --- the Blender kit: trees and shoreline plants ---
   let dead = false;
@@ -411,9 +491,14 @@ export function createGardenLife(scene, settings, renderer) {
   }
 
   return {
+    // A breeze: petals rush along for a few seconds (strength ~1), then calm.
+    gust(v = 1) { gustV = Math.max(gustV, v); },
     update(dt, t) {
       uTime.value = t;
+      uPetalTime.value += dt * (1 + gustV * 1.6);
+      gustV = Math.max(0, gustV - dt * 0.35);
       petalMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+      nearMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     },
     dispose() {
       dead = true;

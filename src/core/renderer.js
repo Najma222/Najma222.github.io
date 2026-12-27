@@ -8,8 +8,11 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
-import { pixelRatioFor } from './quality.js';
+import { pixelRatioFor, onScaleChange } from './quality.js';
 import { LOOK_BLENDER } from './look.js';
+// ?perf=1: per-object shader compile times of the sequential warm-up (Firefox has no
+// parallel compile), readable as window.__compileLog.
+const COMPILE_LOG = typeof location !== 'undefined' && /[?&]perf=1/.test(location.search) ? (window.__compileLog = []) : null;
 
 // Bloom only catches HDR values well above the scene (the star core and halo,
 // its glint, the shore glow line, later ignited lanterns). The twilight sky
@@ -107,6 +110,11 @@ export function createRenderer(container, settings, { antialias = true } = {}) {
     pending = setTimeout(resize, 120);
   }
   addEventListener('resize', scheduleResize);
+  // Render scale (quality.js): just resize, nothing rebuilt. Applied at the start of
+  // the next render, so the cleared canvas is redrawn in the same frame (resizing
+  // between frames showed one blank frame: a flash of the page background).
+  let scaleDirty = false;
+  onScaleChange(() => { scaleDirty = true; });
   addEventListener('orientationchange', scheduleResize);
   screen.orientation?.addEventListener?.('change', scheduleResize);
   resize();
@@ -140,6 +148,7 @@ export function createRenderer(container, settings, { antialias = true } = {}) {
     camera,
     canvas: renderer.domElement,
     render(dt) {
+      if (scaleDirty) { scaleDirty = false; resize(); }
       if (composer) composer.render(dt);
       else renderer.render(scene, camera);
     },
@@ -181,9 +190,14 @@ export function createRenderer(container, settings, { antialias = true } = {}) {
         if (idle) await new Promise((r) => (window.requestIdleCallback || setTimeout)(r, { timeout: 400 }));
         const sliceEnd = performance.now() + (idle ? 0 : 24);
         do {
+          const c0 = COMPILE_LOG ? performance.now() : 0, n0 = programs ? programs.length : 0;
           try { withTarget(() => renderer.compile(objs[i], camera, scene)); } catch { /* render compiles */ }
           // Finish the link now (a status query waits for it), not in the first frame.
           if (programs) for (; linked < programs.length; linked++) gl.getProgramParameter(programs[linked].program, gl.LINK_STATUS);
+          if (COMPILE_LOG) {
+            const o = objs[i], m = Array.isArray(o.material) ? o.material[0] : o.material;
+            COMPILE_LOG.push({ name: o.name || o.parent?.name || o.type, mat: m?.type, programs: (programs ? programs.length : 0) - n0, ms: Math.round(performance.now() - c0) });
+          }
           markWarm([objs[i]]);
           i++;
         } while (i < objs.length && performance.now() < sliceEnd);

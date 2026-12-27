@@ -6,6 +6,7 @@
 // Coordinates: the camera always faces -z (toward the moon). The star spawns at
 // (0, 6), in the south part; the pond runs ~48 wide (x) and ~63 deep (z).
 import { CatmullRomCurve3, Vector3 } from 'three';
+import { PAVILION_SCALE, KIT_HOOKS } from './lanternSupports.js';
 
 export const SPAWN = { x: 0, z: 6 };
 
@@ -32,9 +33,17 @@ function islandRadius(a) {
 export const PIER = { start: { x: -28, z: -20 }, end: { x: -17.5, z: -20 }, width: 2.2 };
 // Bridge (Phase E builds it): island east shore -> east bank, over the channel.
 export const BRIDGE = { start: { x: 13, z: -30.2 }, end: { x: 23.5, z: -29.5 }, width: 2.4 };
+// The pavilion's moon-viewing platform (pavilion_v2: model y -2.6..-4.35, x +-3.0)
+// reaches out over the water in front of the island.
+export const PLATFORM = {
+  a: { x: ISLAND.x - 3.0 * PAVILION_SCALE, z: ISLAND.z + 3.9 * PAVILION_SCALE },
+  b: { x: ISLAND.x + 3.0 * PAVILION_SCALE, z: ISLAND.z + 3.9 * PAVILION_SCALE },
+  r: 0.6 * PAVILION_SCALE,
+};
 const BLOCKERS = [
   { a: PIER.start, b: PIER.end, r: PIER.width / 2 + 0.2 },
   { a: BRIDGE.start, b: BRIDGE.end, r: BRIDGE.width / 2 + 0.4 },
+  PLATFORM,
 ];
 
 // How far the star stays from any shore or blocker (movement.js uses it too).
@@ -69,7 +78,7 @@ export const LANTERN_SLOTS = [
   { x: -19.4, z: -12, support: 'deck' },                              // middle left, west bank
   { x: -2.6, z: -11.6, support: 'arm', base: 'water', yaw: 0 },       // middle centre, end of the zigzag bridge
   { x: 21.0, z: -17.2, support: 'arm', base: 'bank', yaw: Math.PI },  // middle right, east bank
-  { x: PAVILION.x, z: PAVILION.z + 2.96, support: 'eave' },          // background, under the moon
+  { x: PAVILION.x, z: PAVILION.z + KIT_HOOKS.eave.z * PAVILION_SCALE, support: 'eave' }, // background, under the moon
 ];
 const BACKGROUND_EXTRA = [
   { x: 2.5, z: -36, support: 'arm', base: 'water', yaw: 0 },
@@ -101,6 +110,16 @@ const pts = curve.getSpacedPoints(OUTLINE_SAMPLES).slice(0, OUTLINE_SAMPLES);
 const OX = new Float32Array(OUTLINE_SAMPLES);
 const OZ = new Float32Array(OUTLINE_SAMPLES);
 for (let i = 0; i < OUTLINE_SAMPLES; i++) { OX[i] = pts[i].x; OZ[i] = pts[i].z; }
+// Segment (j -> i, j = i - 1) bounding boxes: outlineDist skips any segment whose box
+// is already farther than the best distance found (exact, ~10x fewer tests).
+const BX0 = new Float32Array(OUTLINE_SAMPLES), BX1 = new Float32Array(OUTLINE_SAMPLES);
+const BZ0 = new Float32Array(OUTLINE_SAMPLES), BZ1 = new Float32Array(OUTLINE_SAMPLES);
+for (let i = 0; i < OUTLINE_SAMPLES; i++) {
+  const j = (i + OUTLINE_SAMPLES - 1) % OUTLINE_SAMPLES;
+  BX0[i] = Math.min(OX[i], OX[j]); BX1[i] = Math.max(OX[i], OX[j]);
+  BZ0[i] = Math.min(OZ[i], OZ[j]); BZ1[i] = Math.max(OZ[i], OZ[j]);
+}
+let outlineHint = 0; // nearest segment of the previous query (queries come in neighbours)
 
 // Point in polygon (even-odd).
 function insideOutline(x, z) {
@@ -121,13 +140,47 @@ function segDist(px, pz, ax, az, bx, bz) {
 }
 
 // Signed distance to the outer shoreline: + inside the pond, - outside.
-function outlineDist(x, z) {
-  let d = Infinity;
+// Unsigned distance to the outline (exact; bounding-box skips + neighbour hint).
+function outlineAbs(x, z) {
+  const h = outlineHint, hj = (h + OUTLINE_SAMPLES - 1) % OUTLINE_SAMPLES;
+  let d = segDist(x, z, OX[hj], OZ[hj], OX[h], OZ[h]);
+  let best = h;
   for (let i = 0, j = OUTLINE_SAMPLES - 1; i < OUTLINE_SAMPLES; j = i++) {
+    const ex = Math.max(BX0[i] - x, 0, x - BX1[i]), ez = Math.max(BZ0[i] - z, 0, z - BZ1[i]);
+    if (ex * ex + ez * ez >= d * d) continue;
     const s = segDist(x, z, OX[j], OZ[j], OX[i], OZ[i]);
-    if (s < d) d = s;
+    if (s < d) { d = s; best = i; }
   }
-  return insideOutline(x, z) ? d : -d;
+  outlineHint = best;
+  return d;
+}
+function outlineDist(x, z) {
+  const d = outlineAbs(x, z);
+  return insideFast(x, z) ? d : -d;
+}
+
+// Inside / outside the outline from a 1 m grid built on first use: a cell whose
+// centre is more than a half-diagonal from the shore is all on one side; only cells
+// that cross the shore fall back to the exact test.
+let IG = null, IG_X0 = 0, IG_Z0 = 0, IG_W = 0, IG_H = 0;
+function buildInsideGrid() {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < OUTLINE_SAMPLES; i++) { x0 = Math.min(x0, OX[i]); x1 = Math.max(x1, OX[i]); z0 = Math.min(z0, OZ[i]); z1 = Math.max(z1, OZ[i]); }
+  IG_X0 = Math.floor(x0) - 1; IG_Z0 = Math.floor(z0) - 1;
+  IG_W = Math.ceil(x1) - IG_X0 + 2; IG_H = Math.ceil(z1) - IG_Z0 + 2;
+  IG = new Int8Array(IG_W * IG_H); // 1 inside, -1 outside, 0 crosses the shore
+  for (let gz = 0; gz < IG_H; gz++) for (let gx = 0; gx < IG_W; gx++) {
+    const cx = IG_X0 + gx + 0.5, cz = IG_Z0 + gz + 0.5;
+    const d = outlineAbs(cx, cz);
+    IG[gz * IG_W + gx] = d > 0.75 ? (insideOutline(cx, cz) ? 1 : -1) : 0;
+  }
+}
+function insideFast(x, z) {
+  if (!IG) buildInsideGrid();
+  const gx = Math.floor(x - IG_X0), gz = Math.floor(z - IG_Z0);
+  if (gx < 0 || gz < 0 || gx >= IG_W || gz >= IG_H) return false; // beyond the outline's box
+  const c = IG[gz * IG_W + gx];
+  return c ? c > 0 : insideOutline(x, z);
 }
 
 // Signed distance to the island shore: + in the water around it, - on it.

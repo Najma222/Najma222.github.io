@@ -4,8 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:          # "Run workflow" = publish admin edits right away
+  repository_dispatch:        # /admin/ "Publish to live site" (CMS server -> GitHub)
+    types: [publish-site]
   schedule:
-    - cron: '17 3 * * *'      # daily: publishes admin edits and keeps Supabase awake
+    - cron: '17 3 * * *'      # daily: publishes admin edits
 
 permissions:
   contents: read
@@ -33,16 +35,13 @@ jobs:
             *.github.io) echo "VITE_BASE=/" >> "$GITHUB_ENV" ;;
             *) echo "VITE_BASE=/$REPO/" >> "$GITHUB_ENV" ;;
           esac
-      - run: npm run snapshot   # published projects from Supabase -> src/data/projects.json
+      - run: npm run snapshot   # published content from the CMS server -> src/data/projects.json + content.json
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          # The CMS server's public address, e.g. https://cms.example.com (Settings ->
+          # Secrets and variables -> Actions -> Variables). Not a secret: the endpoint
+          # only returns published content. Unset = the bundled content is used.
+          PORTFOLIO_API_URL: ${{ vars.PORTFOLIO_API_URL }}
       - run: npm run build
-        env:
-          # Public values only (Settings -> Secrets and variables -> Actions -> Variables).
-          # Unset = the site uses the bundled projects. NEVER add the service_role key.
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
