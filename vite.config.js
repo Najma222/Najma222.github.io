@@ -9,13 +9,30 @@ import { resolve } from 'node:path';
 // GitHub Pages site. `npm run dev` serves /admin/ locally either way.
 export default defineConfig(({ mode }) => ({
   base: process.env.VITE_BASE || '/',
+  // Dev: /admin and /website (no trailing slash) redirect to their pages, as the
+  // CMS server does, instead of falling back to the garden.
+  plugins: [{
+    name: 'page-slash',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const m = req.url.match(/^\/(admin|website)(\?.*)?$/);
+        if (!m) return next();
+        res.writeHead(301, { Location: `/${m[1]}/${m[2] || ''}` }).end();
+      });
+    },
+  }],
   // Let an ngrok tunnel reach the local dev / preview server (testing on other devices).
   // `npm run server:dev` (the CMS API on :8787) next to `npm run dev`: /api and
   // /uploads are proxied, so /admin/ works on the dev server with the same-origin
   // session cookie it uses in production.
   server: {
     allowedHosts: ['.ngrok-free.dev', '.ngrok-free.app'],
-    proxy: { '/api': `http://127.0.0.1:${process.env.CMS_PORT || 8787}`, '/uploads': `http://127.0.0.1:${process.env.CMS_PORT || 8787}` },
+    // changeOrigin false: the CMS server sees the browser's own host (localhost:5173),
+    // so its same-origin check on sign-in and every write passes, as in production.
+    proxy: {
+      '/api': { target: `http://127.0.0.1:${process.env.CMS_PORT || 8787}`, changeOrigin: false },
+      '/uploads': { target: `http://127.0.0.1:${process.env.CMS_PORT || 8787}`, changeOrigin: false },
+    },
   },
   preview: { allowedHosts: ['.ngrok-free.dev', '.ngrok-free.app'] },
   build: {

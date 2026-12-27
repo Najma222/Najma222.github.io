@@ -98,6 +98,21 @@ function h(tag, attrs = {}, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
   return e;
 }
+// A password field with a show / hide button (the eye), so the owner can check
+// what they typed. The field goes back to hidden when its form is submitted.
+function reveal(input, what = 'password') {
+  const btn = h('button', { class: 'reveal', type: 'button', 'aria-label': `Show ${what}`, 'aria-pressed': 'false' }, icon('eye'));
+  btn.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', `${show ? 'Hide' : 'Show'} ${what}`);
+    btn.replaceChildren(icon(show ? 'eyeOff' : 'eye'));
+    input.focus();
+  });
+  queueMicrotask(() => input.form?.addEventListener('submit', () => { if (input.type === 'text') btn.click(); }));
+  return h('span', { class: 'pw-wrap' }, input, btn);
+}
 function toast(msg, kind = 'ok') {
   const t = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' }, msg);
   document.body.append(t);
@@ -143,6 +158,7 @@ function start() {
   const S = { projects: [], docs: {}, skills: [], socials: [], experience: [], education: [] };
   let dirty = false; // unsaved edits in the open editor
   let csrf = '';     // in memory only (never localStorage)
+  let owner = '';    // the signed-in email, shown in the sidebar
   addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 
   // One call to the CMS server. Errors carry .status; a lost session -> login.
@@ -172,7 +188,7 @@ function start() {
     try { r = await fetch(API + 'auth/session', { credentials: 'same-origin' }); } catch { notConfigured(); return; }
     const data = await r.json().catch(() => null);
     if (!r.ok || !data || typeof data.signedIn !== 'boolean') { notConfigured(); return; }
-    if (data.signedIn) { csrf = data.csrf; await enter(); return; }
+    if (data.signedIn) { csrf = data.csrf; owner = data.email || ''; await enter(); return; }
     if (data.setup) showSetup(data.setupEnabled); else showLogin();
   })();
 
@@ -196,15 +212,15 @@ function start() {
       e.preventDefault(); err.textContent = '';
       if (pw.value !== pw2.value) { err.textContent = 'The passwords do not match.'; return; }
       btn.disabled = true;
-      try { const d = await api('POST', 'auth/setup', { token: token.value, email: email.value.trim(), password: pw.value }); csrf = d.csrf; toast('Owner account created. Remove ADMIN_SETUP_TOKEN from the server now.'); await enter(); }
+      try { const d = await api('POST', 'auth/setup', { token: token.value, email: email.value.trim(), password: pw.value }); csrf = d.csrf; owner = email.value.trim(); toast('Owner account created. Remove ADMIN_SETUP_TOKEN from the server now.'); await enter(); }
       catch (er) { err.textContent = er.message; btn.disabled = false; }
     } },
       h('p', { class: 'kicker' }, 'Starfall Lantern Garden'), h('h1', {}, 'Create the owner account'),
       h('p', { class: 'muted small' }, 'One time only. After this, setup is closed for good and the page asks for your email and password.'),
-      h('label', { for: 'token' }, 'Setup token (ADMIN_SETUP_TOKEN)'), token,
+      h('label', { for: 'token' }, 'Setup token (ADMIN_SETUP_TOKEN)'), reveal(token, 'token'),
       h('label', { for: 'email' }, 'Your email'), email,
-      h('label', { for: 'password' }, 'Password (12+ characters)'), pw,
-      h('label', { for: 'password2' }, 'Repeat the password'), pw2,
+      h('label', { for: 'password' }, 'Password (12+ characters)'), reveal(pw),
+      h('label', { for: 'password2' }, 'Repeat the password'), reveal(pw2),
       err, btn));
     token.focus();
   }
@@ -221,7 +237,7 @@ function start() {
       btn.disabled = true; err.textContent = '';
       try {
         const d = await api('POST', 'auth/login', { email: email.value.trim(), password: pw.value });
-        csrf = d.csrf;
+        csrf = d.csrf; owner = email.value.trim();
       } catch (er) {
         btn.disabled = false;
         err.textContent = er.status === 429 || er.status === 401 ? er.message : `Sign-in failed: ${er.message}`;
@@ -234,7 +250,7 @@ function start() {
       h('p', { class: 'kicker' }, 'Starfall Lantern Garden'),
       h('h1', {}, 'Portfolio admin'),
       h('label', { for: 'email' }, 'Email'), email,
-      h('label', { for: 'password' }, 'Password'), pw,
+      h('label', { for: 'password' }, 'Password'), reveal(pw),
       err, btn,
       h('p', { class: 'muted small' }, 'Private area. There is no sign-up.'),
       h('a', { class: 'link', href: SITE }, 'Back to the garden'));
@@ -262,8 +278,11 @@ function start() {
 
   // ---------- layout ----------
   const NAV = [
-    ['dashboard', 'Dashboard'], ['projects', 'Projects'], ['new', '+ New project'],
-    ['profile', 'About me'], ['skills', 'Skills'], ['journey', 'Experience & education'], ['socials', 'Social & contact'], ['site', 'Website text & settings'],
+    ['Content', [
+      ['dashboard', 'Dashboard', 'grid'], ['projects', 'Projects', 'layers'], ['profile', 'About me', 'user'],
+      ['skills', 'Skills', 'tag'], ['journey', 'Experience & education', 'route'], ['socials', 'Social & contact', 'link'],
+      ['site', 'Website text', 'type'],
+    ]],
   ];
   async function go(view, arg) {
     if (dirty && !(await confirmDialog('Leave without saving?', 'You have unsaved changes in this editor.', 'Leave'))) return;
@@ -276,31 +295,38 @@ function start() {
     scrollTo(0, 0);
   }
   function shell(main, active) {
+    const item = (label, ico, attrs, extra = null) => h(attrs.href ? 'a' : 'button', { class: 'nav', ...(attrs.href ? {} : { type: 'button' }), ...attrs }, icon(ico), h('span', {}, label), extra);
     const nav = h('nav', { class: 'side', 'aria-label': 'Admin' },
-      h('p', { class: 'brand' }, 'Portfolio admin'),
-      ...NAV.map(([v, label]) => h('button', { class: `nav ${active === v ? 'on' : ''}`, type: 'button', 'aria-current': active === v ? 'page' : null, onclick: () => go(v) }, label)),
-      h('hr'),
-      h('button', { class: 'nav', type: 'button', onclick: () => previewSite() }, 'Preview website (drafts)'),
-      h('button', { class: 'nav', type: 'button', onclick: () => publishLive() }, 'Publish to live site'),
-      h('a', { class: 'nav', href: WEBSITE, target: '_blank', rel: 'noopener' }, 'View website', icon('external')),
-      h('a', { class: 'nav', href: SITE, target: '_blank', rel: 'noopener' }, 'View 3D garden', icon('external')),
-      h('button', { class: `nav ${active === 'account' ? 'on' : ''}`, type: 'button', onclick: () => go('account') }, 'Account'),
-      h('button', { class: 'nav', type: 'button', onclick: async () => {
-        if (dirty && !(await confirmDialog('Log out without saving?', 'You have unsaved changes.', 'Log out'))) return;
-        dirty = false;
-        try { await api('POST', 'auth/logout', {}); } catch { /* the cookie is cleared either way */ }
-        csrf = ''; showLogin(); toast('Signed out');
-      } }, 'Log out'));
-    const warn = null;
-    root.replaceChildren(h('div', { class: 'layout' }, nav, h('section', { class: 'main', tabindex: '-1' }, warn, main)));
+      h('a', { class: 'brand', href: SITE, title: 'Open the 3D garden' }, h('span', { class: 'brand-dot', 'aria-hidden': 'true' }), h('span', {}, 'Portfolio', h('em', {}, 'admin'))),
+      ...NAV.map(([group, items]) => h('div', { class: 'nav-group' },
+        h('p', { class: 'nav-label' }, group),
+        ...items.map(([v, label, ico]) => item(label, ico, { class: `nav ${active === v || (v === 'projects' && (active === 'new' || active === 'edit')) ? 'on' : ''}`, 'aria-current': active === v ? 'page' : null, onclick: () => go(v) })))),
+      h('div', { class: 'nav-group' },
+        h('p', { class: 'nav-label' }, 'Publish'),
+        item('Preview drafts', 'eye', { onclick: () => previewSite() }),
+        item('Publish to live site', 'send', { onclick: () => publishLive() })),
+      h('div', { class: 'nav-group' },
+        h('p', { class: 'nav-label' }, 'View'),
+        item('Website', 'external', { href: WEBSITE, target: '_blank', rel: 'noopener' }, h('span', { class: 'sr-only' }, ' (opens in a new tab)')),
+        item('3D garden', 'external', { href: SITE, target: '_blank', rel: 'noopener' }, h('span', { class: 'sr-only' }, ' (opens in a new tab)'))),
+      h('div', { class: 'side-foot' },
+        owner ? h('p', { class: 'owner', title: owner }, owner) : null,
+        item('Account', 'key', { class: `nav ${active === 'account' ? 'on' : ''}`, 'aria-current': active === 'account' ? 'page' : null, onclick: () => go('account') }),
+        item('Log out', 'logout', { onclick: async () => {
+          if (dirty && !(await confirmDialog('Log out without saving?', 'You have unsaved changes.', 'Log out'))) return;
+          dirty = false;
+          try { await api('POST', 'auth/logout', {}); } catch { /* the cookie is cleared either way */ }
+          csrf = ''; owner = ''; showLogin(); toast('Signed out');
+        } })));
+    root.replaceChildren(h('div', { class: 'layout' }, nav, h('section', { class: 'main', tabindex: '-1' }, main)));
   }
 
   // ---------- dashboard ----------
   function showDashboard() {
     const pub = S.projects.filter((p) => p.published), drafts = S.projects.filter((p) => !p.published);
     const recent = [
-      ...S.projects.map((p) => ({ what: `Project · ${p.title}`, at: p.updated_at, open: () => go('edit', p) })),
-      ...Object.entries(S.docs).map(([k, d]) => ({ what: DOCS[k].title, at: d.draftAt || d.pubAt, open: () => go(k === 'contact' ? 'socials' : k) })),
+      ...S.projects.map((p) => ({ what: p.title, kind: 'layers', at: p.updated_at, open: () => go('edit', p) })),
+      ...Object.entries(S.docs).map(([k, d]) => ({ what: DOCS[k].title, kind: 'type', at: d.draftAt || d.pubAt, open: () => go(k === 'contact' ? 'socials' : k) })),
     ].filter((r) => r.at).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
     // what still needs attention
     const todo = [];
@@ -319,26 +345,30 @@ function start() {
       if (miss.length) todo.push([`${p.title}: add ${miss.join(', ')}`, () => go('edit', p)]);
     }
     const stat = (n, label) => h('div', { class: 'stat' }, h('strong', {}, String(n)), h('span', {}, label));
+    const row = (text, onclick, meta, ico = 'circle') => h('li', {}, h('button', { class: 'line', type: 'button', onclick },
+      icon(ico, 'line-ico'), h('span', { class: 'line-text' }, text), meta ? h('span', { class: 'line-meta' }, meta) : null, icon('chevronRight', 'line-go')));
     shell(h('div', {},
-      h('header', { class: 'main-head' }, h('h1', {}, 'Dashboard'),
-        h('p', { class: 'muted' }, 'Everything on your website and in the 3D garden is edited here. Published changes reach the live site with the next deploy (use “Publish to live site”).')),
-      h('div', { class: 'stats' }, stat(pub.length, 'published projects'), stat(drafts.length, 'draft projects'), stat(S.projects.length, 'projects in total'), stat(S.skills.length, 'skills')),
+      h('header', { class: 'main-head row-head' },
+        h('div', {}, h('p', { class: 'kicker' }, 'Overview'), h('h1', {}, 'Dashboard'),
+          h('p', { class: 'muted lead' }, 'Everything on your website and in the 3D garden is edited here. Published changes reach the live site with the next deploy.')),
+        h('div', { class: 'head-actions' },
+          h('button', { class: 'btn', type: 'button', onclick: () => previewSite() }, icon('eye'), 'Preview'),
+          h('button', { class: 'btn primary', type: 'button', onclick: () => go('new') }, icon('plus'), 'New project'))),
+      h('div', { class: 'stats' }, stat(pub.length, 'Published projects'), stat(drafts.length, 'Drafts'), stat(S.skills.length, 'Skills'), stat(S.socials.length, 'Social links')),
       h('div', { class: 'dash-grid' },
-        h('section', { class: 'panel' }, h('h2', {}, 'Quick actions'),
+        h('section', { class: 'panel' },
+          h('div', { class: 'panel-head' }, h('h2', {}, 'Needs attention'), h('span', { class: 'count' }, String(todo.length))),
+          todo.length ? h('ul', { class: 'lines' }, todo.slice(0, 14).map(([t, f]) => row(t, f)))
+            : h('p', { class: 'empty' }, icon('check'), 'Everything is complete.')),
+        h('section', { class: 'panel' },
+          h('div', { class: 'panel-head' }, h('h2', {}, 'Recently edited')),
+          recent.length ? h('ul', { class: 'lines' }, recent.map((r) => row(r.what, r.open, when(r.at), r.kind)))
+            : h('p', { class: 'empty' }, 'Nothing yet.')),
+        h('section', { class: 'panel wide' },
+          h('div', { class: 'panel-head' }, h('h2', {}, 'Edit')),
           h('div', { class: 'quick' },
-            h('button', { class: 'btn primary', type: 'button', onclick: () => go('new') }, '+ New project'),
-            h('button', { class: 'btn', type: 'button', onclick: () => go('profile') }, 'Edit About me'),
-            h('button', { class: 'btn', type: 'button', onclick: () => go('skills') }, 'Edit skills'),
-            h('button', { class: 'btn', type: 'button', onclick: () => go('journey') }, 'Experience & education'),
-            h('button', { class: 'btn', type: 'button', onclick: () => go('socials') }, 'Social links & contact'),
-            h('button', { class: 'btn', type: 'button', onclick: () => go('site') }, 'Website text'),
-            h('button', { class: 'btn', type: 'button', onclick: () => previewSite() }, 'Preview website'))),
-        h('section', { class: 'panel' }, h('h2', {}, 'Recent updates'),
-          recent.length ? h('ul', { class: 'plain' }, recent.map((r) => h('li', {}, h('button', { class: 'linkbtn', type: 'button', onclick: r.open }, r.what), h('span', { class: 'muted small' }, ` · ${when(r.at)}`))))
-            : h('p', { class: 'muted' }, 'Nothing yet.')),
-        h('section', { class: 'panel wide' }, h('h2', {}, `Needs completion (${todo.length})`),
-          todo.length ? h('ul', { class: 'plain' }, todo.slice(0, 14).map(([t, f]) => h('li', {}, h('button', { class: 'linkbtn', type: 'button', onclick: f }, t))))
-            : h('p', { class: 'muted' }, 'All complete.')))), 'dashboard');
+            [['About me', 'user', 'profile'], ['Skills', 'tag', 'skills'], ['Experience & education', 'route', 'journey'], ['Social & contact', 'link', 'socials'], ['Website text', 'type', 'site']]
+              .map(([label, ico, v]) => h('button', { class: 'tile', type: 'button', onclick: () => go(v) }, icon(ico), h('span', {}, label))))))), 'dashboard');
   }
 
   // ---------- projects ----------
@@ -347,20 +377,20 @@ function start() {
     const rows = ps.map((p, i) => h('li', { class: 'row' },
       p.image_url ? h('img', { class: 'thumb', src: p.image_url, alt: '' }) : h('span', { class: `thumb dot-${p.color}`, 'aria-hidden': 'true' }),
       h('div', { class: 'row-text' },
-        h('strong', {}, p.title, p.featured ? h('span', { class: 'star' }, ' · Featured') : null),
+        h('button', { class: 'row-title', type: 'button', onclick: () => go('edit', p) }, p.title, p.featured ? h('span', { class: 'star' }, 'Featured') : null),
         h('span', { class: 'muted small' }, [p.category, p.tier, p.status, p.gallery?.length ? `${p.gallery.length} gallery images` : null].filter(Boolean).join(' · '))),
-      h('span', { class: `badge ${p.published ? 'pub' : 'draft'}` }, p.published ? 'Published' : 'Draft'),
+      h('span', { class: `badge ${p.published ? 'pub' : 'draft'}` }, h('i', { 'aria-hidden': 'true' }), p.published ? 'Published' : 'Draft'),
       h('div', { class: 'row-actions' },
         h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} up`, disabled: i === 0, onclick: () => moveRow('projects', ps, i, -1).then(() => go('projects')) }, icon('chevronUp')),
         h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} down`, disabled: i === ps.length - 1, onclick: () => moveRow('projects', ps, i, 1).then(() => go('projects')) }, icon('chevronDown')),
         h('button', { class: 'btn small', type: 'button', onclick: () => togglePublish(p) }, p.published ? 'Unpublish' : 'Publish'),
         h('button', { class: 'btn small', type: 'button', onclick: () => go('edit', p) }, 'Edit'),
-        h('button', { class: 'btn small danger', type: 'button', onclick: () => deleteProject(p) }, 'Delete'))));
+        h('button', { class: 'icon danger', type: 'button', 'aria-label': `Delete ${p.title}`, title: 'Delete', onclick: () => deleteProject(p) }, icon('trash')))));
     shell(h('div', {},
       h('header', { class: 'main-head row-head' },
         h('div', {}, h('h1', {}, 'Projects'),
           h('p', { class: 'muted' }, `${ps.filter((p) => p.published).length} published · ${ps.filter((p) => !p.published).length} draft · the order is the order on the website, in the garden and on the boat journey (the first six get journey stops).`)),
-        h('button', { class: 'btn primary', type: 'button', onclick: () => go('new') }, '+ New project')),
+        h('button', { class: 'btn primary', type: 'button', onclick: () => go('new') }, icon('plus'), 'New project')),
       rows.length ? h('ul', { class: 'list' }, rows) : h('p', {}, 'No projects yet.')), 'projects');
   }
 
@@ -420,7 +450,7 @@ function start() {
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${itemName} ${i + 1} down`, disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; onChange(); render(); } }, icon('chevronDown')),
           h('button', { class: 'btn small danger', type: 'button', onclick: () => { items.splice(i, 1); onChange(); render(); } }, 'Remove')));
         return box;
-      }), h('button', { class: 'btn small', type: 'button', onclick: () => { items.push({}); onChange(); render(); } }, addLabel));
+      }), h('button', { class: 'btn small', type: 'button', onclick: () => { items.push({}); onChange(); render(); } }, icon('plus'), addLabel));
     };
     render();
     return wrap;
@@ -500,7 +530,7 @@ function start() {
         field('demo_url', 'Live demo link', input('demo_url', 'url', { placeholder: 'https://…' })),
         h('div', { class: 'field' }, h('label', {}, 'Other links'),
           listEditor(links, [{ k: 'label', label: 'Label', max: 40, placeholder: 'e.g. Case study' }, { k: 'url', label: 'URL', type: 'url', max: 500, placeholder: 'https://…' }],
-            { addLabel: '+ Add a link', onChange: touch, itemName: 'link' }))),
+            { addLabel: 'Add a link', onChange: touch, itemName: 'link' }))),
       h('fieldset', { class: 'group' }, h('legend', {}, 'Status, dates and the garden'),
         h('div', { class: 'grid3' },
           field('status', 'Status', select('status', STATUSES, { live: 'Live', 'repo-only': 'Code available', 'in-progress': 'In progress', planned: 'Planned' })),
@@ -513,9 +543,9 @@ function start() {
         field('note', 'Small note (optional)', input('note', 'text', { maxlength: 200 }), 'e.g. “Private repository”')),
       errBox,
       h('div', { class: 'actions sticky' },
+        !isNew ? h('button', { class: 'icon danger', type: 'button', 'aria-label': 'Delete this project', title: 'Delete project', onclick: () => deleteProject(p) }, icon('trash')) : null,
         h('button', { class: 'btn', type: 'button', onclick: () => go('projects') }, 'Cancel'),
-        h('button', { class: 'btn', type: 'button', onclick: () => previewSite(collect()) }, 'Preview on website'),
-        !isNew ? h('button', { class: 'btn danger', type: 'button', onclick: () => deleteProject(p) }, 'Delete') : null,
+        h('button', { class: 'btn', type: 'button', onclick: () => previewSite(collect()) }, icon('eye'), 'Preview'),
         h('button', { class: 'btn', type: 'submit', value: 'draft' }, v.published ? 'Save & unpublish' : 'Save draft'),
         h('button', { class: 'btn primary', type: 'submit', value: 'publish' }, v.published ? 'Save (published)' : 'Save & publish')));
 
@@ -580,7 +610,7 @@ function start() {
           h('p', { class: 'pcard-links' },
             d.demo_url ? h('span', {}, 'Live demo') : null, d.repo_url ? h('span', {}, 'GitHub') : null,
             ...d.links.map((l) => h('span', {}, l.label)))),
-        h('p', { class: 'muted small' }, 'Use “Preview on website” to see it in place.'));
+        h('p', { class: 'muted small' }, 'Use Preview (in the bar below the form) to see it on the website.'));
     }
     form.addEventListener('input', touch);
     renderPreview();
@@ -623,7 +653,7 @@ function start() {
       if (fd.type === 'list') {
         data[fd.k] = Array.isArray(data[fd.k]) ? data[fd.k] : [];
         return h('div', { class: 'field' }, h('label', {}, fd.label),
-          listEditor(data[fd.k], fd.fields, { addLabel: `+ Add ${fd.item}`, onChange, itemName: fd.item }));
+          listEditor(data[fd.k], fd.fields, { addLabel: `Add ${fd.item}`, onChange, itemName: fd.item }));
       }
       if (fd.type === 'image') {
         const img = h('img', { class: 'img-preview', alt: `${fd.label} preview`, hidden: !data[fd.k], src: data[fd.k] || null });
@@ -748,10 +778,10 @@ function start() {
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} up`, disabled: i === 0, onclick: () => moveRow('skills', S.skills, i, -1).then(() => go('skills')) }, icon('chevronUp')),
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} down`, disabled: i === S.skills.length - 1, onclick: () => moveRow('skills', S.skills, i, 1).then(() => go('skills')) }, icon('chevronDown')),
           save,
-          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+          h('button', { class: 'icon danger', type: 'button', 'aria-label': `Delete ${s.name}`, title: 'Delete', onclick: async () => {
             if (!(await confirmDialog(`Delete “${s.name}”?`, 'The skill is removed from the website after the next deploy.'))) return;
             try { await api('DELETE', `admin/skills/${s.id}`); toast('Skill deleted'); dirty = false; go('skills'); } catch (e) { fail('Could not delete')(e); }
-          } }, 'Delete')));
+          } }, icon('trash'))));
     };
     const nName = h('input', { type: 'text', id: 'new-skill', maxlength: 60, placeholder: 'e.g. TensorFlow' });
     const nCat = h('input', { type: 'text', id: 'new-skill-cat', maxlength: 60, list: 'skill-cats', placeholder: 'e.g. Machine learning' });
@@ -769,7 +799,7 @@ function start() {
         h('div', { class: 'field' }, h('label', { for: 'new-skill' }, 'Name *'), nName),
         h('div', { class: 'field' }, h('label', { for: 'new-skill-cat' }, 'Category'), nCat),
         h('div', { class: 'field check' }, nFeat, h('label', { for: 'new-skill-feat' }, 'Featured'))),
-      h('button', { class: 'btn primary', type: 'submit' }, '+ Add skill'));
+      h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add skill'));
     shell(h('div', {},
       h('header', { class: 'main-head' }, h('h1', {}, 'Skills'),
         h('p', { class: 'muted' }, 'Grouped by category on the website, in this order. Featured skills are highlighted. Changes save immediately (they go live with the next deploy).')),
@@ -797,10 +827,10 @@ function start() {
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} up`, disabled: i === 0, onclick: () => moveRow('social_links', S.socials, i, -1).then(() => go('socials')) }, icon('chevronUp')),
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} down`, disabled: i === S.socials.length - 1, onclick: () => moveRow('social_links', S.socials, i, 1).then(() => go('socials')) }, icon('chevronDown')),
           save,
-          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+          h('button', { class: 'icon danger', type: 'button', 'aria-label': `Delete ${s.label}`, title: 'Delete', onclick: async () => {
             if (!(await confirmDialog(`Delete “${s.label}”?`, 'The link is removed from the website and the garden after the next deploy.'))) return;
             try { await api('DELETE', `admin/social_links/${s.id}`); toast('Link deleted'); dirty = false; go('socials'); } catch (e) { fail('Could not delete')(e); }
-          } }, 'Delete')));
+          } }, icon('trash'))));
     };
     const nLabel = h('input', { type: 'text', id: 'new-soc', maxlength: 40, placeholder: 'e.g. Instagram' });
     const nUrl = h('input', { type: 'url', id: 'new-soc-url', maxlength: 500, placeholder: 'https://instagram.com/…' });
@@ -813,7 +843,7 @@ function start() {
       h('div', { class: 'grid2' },
         h('div', { class: 'field' }, h('label', { for: 'new-soc' }, 'Label *'), nLabel),
         h('div', { class: 'field' }, h('label', { for: 'new-soc-url' }, 'Address *'), nUrl)),
-      h('button', { class: 'btn primary', type: 'submit' }, '+ Add link'));
+      h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add link'));
     shell(h('div', {},
       h('header', { class: 'main-head' }, h('h1', {}, 'Social links & contact'),
         h('p', { class: 'muted' }, 'Links appear on the website, at the Wishing Pier and in the plain list. GitHub and LinkedIn links are also recognised by the garden’s About and Contact panels.')),
@@ -860,10 +890,10 @@ function start() {
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} up`, disabled: i === 0, onclick: () => moveRow(table, list, i, -1).then(() => go('journey')) }, icon('chevronUp')),
           h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} down`, disabled: i === list.length - 1, onclick: () => moveRow(table, list, i, 1).then(() => go('journey')) }, icon('chevronDown')),
           save,
-          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+          h('button', { class: 'icon danger', type: 'button', 'aria-label': `Delete ${x[spec.item]}`, title: 'Delete', onclick: async () => {
             if (!(await confirmDialog(`Delete “${x[spec.item]}”?`, 'It is removed from the website after the next deploy.'))) return;
             try { await api('DELETE', `admin/${table}/${x.id}`); toast('Deleted'); dirty = false; go('journey'); } catch (e) { fail('Could not delete')(e); }
-          } }, 'Delete')));
+          } }, icon('trash'))));
     };
     const nEls = {};
     const add = h('form', { class: 'panel add-row', onsubmit: async (e) => {
@@ -875,7 +905,7 @@ function start() {
       h('h3', {}, `Add ${table === 'experience' ? 'experience' : 'education'}`),
       h('div', { class: 'grid2' }, ...spec.fields.slice(0, 3).map((f) => { const id = `new-${table}-${f.k}`; nEls[f.k] = input(f, '', id); return h('div', { class: 'field' }, h('label', { for: id }, f.label), nEls[f.k]); })),
       (() => { const f = spec.fields[3], id = `new-${table}-${f.k}`; nEls[f.k] = input(f, '', id); return h('div', { class: 'field' }, h('label', { for: id }, f.label), nEls[f.k]); })(),
-      h('button', { class: 'btn primary', type: 'submit' }, `+ Add ${table === 'experience' ? 'experience' : 'education'}`));
+      h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), `Add ${table === 'experience' ? 'experience' : 'education'}`));
     return h('section', { class: 'sub' }, h('h2', {}, spec.title),
       list.length ? h('ul', { class: 'list' }, list.map(row)) : h('p', { class: 'muted' }, 'Nothing yet. The website leaves this section out while it is empty.'),
       add);
@@ -893,16 +923,16 @@ function start() {
     const nw = h('input', { type: 'password', id: 'pw-new', autocomplete: 'new-password', required: true, minlength: 12 });
     const nw2 = h('input', { type: 'password', id: 'pw-new2', autocomplete: 'new-password', required: true });
     const err = h('p', { class: 'form-error', role: 'alert' });
-    const form = h('form', { class: 'panel', onsubmit: async (e) => {
+    const form = h('form', { class: 'panel stack narrow-wrap', onsubmit: async (e) => {
       e.preventDefault(); err.textContent = '';
       if (nw.value !== nw2.value) { err.textContent = 'The new passwords do not match.'; return; }
       try { await api('POST', 'auth/password', { current: cur.value, next: nw.value }); cur.value = nw.value = nw2.value = ''; toast('Password changed. Other devices were signed out.'); }
       catch (er) { if (er.status !== 401) err.textContent = er.message; }
     } },
       h('h2', {}, 'Change password'),
-      h('label', { for: 'pw-cur' }, 'Current password'), cur,
-      h('label', { for: 'pw-new' }, 'New password (12+ characters)'), nw,
-      h('label', { for: 'pw-new2' }, 'Repeat the new password'), nw2,
+      h('label', { for: 'pw-cur' }, 'Current password'), reveal(cur),
+      h('label', { for: 'pw-new' }, 'New password (12+ characters)'), reveal(nw),
+      h('label', { for: 'pw-new2' }, 'Repeat the new password'), reveal(nw2),
       err, h('button', { class: 'btn primary', type: 'submit' }, 'Change password'));
     shell(h('div', { class: 'edit-wrap narrow-wrap' }, h('header', { class: 'main-head' }, h('h1', {}, 'Account'),
       h('p', { class: 'muted' }, 'This portfolio has a single owner. There is no sign-up.')), form), 'account');

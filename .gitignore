@@ -10,4 +10,4 @@ __pycache__/
 *.blend1
 
 # local uploads + scratch data of the CMS server
-data/
+/data/
