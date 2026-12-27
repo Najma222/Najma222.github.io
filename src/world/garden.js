@@ -20,8 +20,6 @@ import { groundAt } from './shore.js';
 import { lanternLights, MAX_LANTERN_LIGHTS } from './water.js';
 import { mulberry32 } from './sky.js';
 
-import { REFLECT_LAYER } from './layers.js';
-import { LOOK_BLENDER } from '../core/look.js';
 const KIT_URL = `${import.meta.env.BASE_URL}models/garden/garden_kit.glb`;
 // The moon-viewing pavilion (About): the approved azumaya / tea-house hybrid,
 // source assets/prototypes/sg_pavilion_final.blend (scripts/sg_buildings.py).
@@ -241,7 +239,7 @@ export function createGarden(scene, lanterns, settings = {}) {
   // streak on the water (a lake-shader light slot, all tiers). Added now, at boot,
   // so the light count never changes after the shaders are compiled.
   let shojiLight = null;
-  if (LOOK_BLENDER && settings.name && settings.name !== 'low') {
+  if (settings.name && settings.name !== 'low') {
     shojiLight = new PointLight(0xffb05a, 3.4, 9.5, 2);
     shojiLight.name = 'pavilionLight';
     shojiLight.position.set(PAVILION.x - 0.3 * PAVILION_SCALE, PAVILION_FLOOR_Y + 1.1 * PAVILION_SCALE, PAVILION.z - 0.6 * PAVILION_SCALE);
@@ -252,22 +250,15 @@ export function createGarden(scene, lanterns, settings = {}) {
     lanternLights.uLanternPos.value[SHOJI_SLOT].set(PAVILION.x, PAVILION_FLOOR_Y + 0.9 * PAVILION_SCALE, PAVILION.z + 1.6 * PAVILION_SCALE, 0.45);
     lanternLights.uLanternCol.value[SHOJI_SLOT].setRGB(1.0, 0.66, 0.34);
   }
-  // ?look=blender: the Blender kit's own albedos (SG_DarkCedar, SG_RoofBark,
+  // The Blender kit's own albedos (SG_DarkCedar, SG_RoofBark,
   // SG_Granite) and no emissive lift: moonlight and the lanterns model them.
-  const mats = LOOK_BLENDER ? {
+  const mats = {
     wood: new MeshLambertMaterial({ color: new Color().setRGB(0.07, 0.046, 0.033) }),
     roof: new MeshLambertMaterial({ color: new Color().setRGB(0.045, 0.048, 0.056) }),
     stone: new MeshLambertMaterial({ color: new Color().setRGB(0.16, 0.17, 0.18), flatShading: true }),
     glow: new MeshBasicMaterial({ color: new Color(1.9, 1.15, 0.5) }),
     shoji: new MeshBasicMaterial({ color: new Color(1.05, 0.68, 0.36) }),   // warm paper, lit from within
     moss: new MeshLambertMaterial({ color: new Color().setRGB(0.045, 0.085, 0.055) }),
-  } : {
-    wood: new MeshLambertMaterial({ color: 0x4a3628, emissive: 0x140d08 }),
-    roof: new MeshLambertMaterial({ color: 0x2c2f38, emissive: 0x0b0d14 }),
-    stone: new MeshLambertMaterial({ color: 0x8a8f9e, emissive: 0x141829, flatShading: true }),
-    glow: new MeshBasicMaterial({ color: new Color(1.9, 1.15, 0.5) }), // stone-lantern fire (HDR)
-    shoji: new MeshBasicMaterial({ color: new Color(1.1, 0.75, 0.45) }),
-    moss: new MeshLambertMaterial({ color: 0x3d5f5a }),
   };
   disposables.push(...Object.values(mats));
 
@@ -328,7 +319,6 @@ export function createGarden(scene, lanterns, settings = {}) {
       if (!geo) { console.warn(`garden: could not merge ${key}`); continue; }
       const mesh = new Mesh(geo, mats[key]);
       mesh.name = `garden:${key}`;
-      mesh.layers.enable(REFLECT_LAYER);
       scene.add(mesh);
       group.push(mesh);
       disposables.push(geo);

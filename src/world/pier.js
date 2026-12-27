@@ -7,8 +7,6 @@ import {
 } from 'three';
 import { PIER } from './pond.js';
 import { makeGlowTexture } from './glow.js';
-import { REFLECT_LAYER } from './layers.js';
-import { LOOK_BLENDER } from '../core/look.js';
 
 const DECK_Y = 0.45;
 const STOP = 4; // the star waits this far past the end (clear of the deck boundary)
@@ -24,8 +22,8 @@ export function createPier(scene) {
   const group = new Group();
   group.name = 'pier';
 
-  // ?look=blender: the same dark cedar as the garden kit.
-  const wood = new MeshLambertMaterial(LOOK_BLENDER ? { color: 0x4a3628, emissive: 0x050302 } : { color: 0xa98a6a, emissive: 0x2a1c14 });
+  // The same dark cedar as the garden kit.
+  const wood = new MeshLambertMaterial({ color: 0x4a3628, emissive: 0x050302 });
   const plankGeo = new BoxGeometry(0.5, 0.1, WIDTH);
   const nPlanks = Math.round(len / 0.58);
   const planks = new InstancedMesh(plankGeo, wood, nPlanks);
@@ -73,7 +71,6 @@ export function createPier(scene) {
   glow.position.copy(lamp.position);
 
   group.add(planks, posts, pole, lamp, glow);
-  group.traverse((o) => o.layers.enable(REFLECT_LAYER));
   scene.add(group);
 
   return {

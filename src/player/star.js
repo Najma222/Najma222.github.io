@@ -11,8 +11,6 @@ import { reducedMotion } from '../core/quality.js';
 import { lakeLight } from '../world/water.js';
 import { makeGlowTexture } from '../world/glow.js';
 import { SPAWN } from '../world/pond.js';
-import { LOOK_BLENDER } from '../core/look.js';
-import { REFLECT_LAYER } from '../world/layers.js';
 
 export const HOVER_HEIGHT = 0.55;
 
@@ -28,9 +26,9 @@ const MAX_EMIT_PER_FRAME = 24;
 const CORE_COLOR = new Color(4.2, 4.0, 3.4);
 const HALO_COLOR = new Color(0.45, 0.85, 1.0);
 const LIGHT_COLOR = 0x9fefff;
-// ?look=blender: a quieter star (smaller glow, softer cool light on the garden).
-const HALO_OPACITY = LOOK_BLENDER ? 0.42 : 1;
-const LIGHT_BASE = LOOK_BLENDER ? 3 : 6;
+// A quiet star (smaller glow, softer cool light on the garden).
+const HALO_OPACITY = 0.42;
+const LIGHT_BASE = 3;
 
 
 const TRAIL_VERT = /* glsl */ `
@@ -79,11 +77,6 @@ export function createStar(scene, settings) {
   halo.scale.setScalar(HALO_SIZE);
 
   const light = new PointLight(LIGHT_COLOR, 6, 14, 2);
-  // Blender look: every light is also on the reflection layer, so the mirrored
-  // render (?reflect=1) sees the same light set as the main view. A different set
-  // (6 lantern lights there, 7 here) made three.js compile a second shader for
-  // every lit material, each the first time it appeared in the mirror.
-  if (LOOK_BLENDER) light.layers.enable(REFLECT_LAYER);
 
   const orb = new Group(); // bobs; root carries the gameplay position
   orb.add(core, halo, light);

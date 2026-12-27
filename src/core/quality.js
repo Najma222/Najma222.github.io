@@ -2,9 +2,9 @@
 // step it down. Other modules read `quality.settings` and never guess on their own.
 
 export const TIERS = {
-  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  bloomScale: 1,   particleScale: 1,    reflect: 0.5 },
-  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  bloomScale: 0.6, particleScale: 0.6,  reflect: 0.33 },
-  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, bloomScale: 0,   particleScale: 0.35, reflect: 0 },
+  high:   { name: 'high',   pixelRatioCap: 2,    stars: 1500, water: 'shader', waves: 4, bloom: true,  bloomScale: 1,   particleScale: 1 },
+  medium: { name: 'medium', pixelRatioCap: 1.5,  stars: 1100, water: 'shader', waves: 2, bloom: true,  bloomScale: 0.6, particleScale: 0.6 },
+  low:    { name: 'low',    pixelRatioCap: 1.25, stars: 550,  water: 'simple', waves: 0, bloom: false, bloomScale: 0,   particleScale: 0.35 },
 };
 
 const ORDER = ['high', 'medium', 'low'];
@@ -15,14 +15,6 @@ const MIN_FPS = { high: 50, medium: 40, low: 0 };
 const mq = (q) => typeof matchMedia === 'function' && matchMedia(q).matches;
 
 export const reducedMotion = mq('(prefers-reduced-motion: reduce)');
-
-// Planar water reflection is an EXPERIMENT: off unless the URL asks for it
-// (?reflect=1). It also works in the production build, for testing on phones.
-// When on, the tier's `reflect` sets its resolution (0 = never, e.g. low).
-export const reflectionSwitch = (() => {
-  const v = new URLSearchParams(location.search).get('reflect');
-  return v === '1' || v === 'on';
-})();
 
 export function isSmallScreen() {
   return Math.min(innerWidth, innerHeight) < 600;

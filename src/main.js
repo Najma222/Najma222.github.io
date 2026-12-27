@@ -11,8 +11,7 @@ let loadError = null;
 import './style.css';
 import { createRenderer } from './core/renderer.js';
 import { createLoop } from './core/loop.js';
-import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps, reflectionSwitch, budgetScale } from './core/quality.js';
-import { createReflection } from './world/reflection.js';
+import { quality, pickInitialTier, setTier, onTierChange, refineTier, watchFps, budgetScale } from './core/quality.js';
 import { applyStartFraming, framing } from './core/framing.js';
 import { getBrightness, setBrightness, onBrightnessChange, BRIGHTNESS_STEPS } from './core/brightness.js';
 import { createSky, skyUniforms, mirrorAnchor } from './world/sky.js';
@@ -20,10 +19,8 @@ import { createWater } from './world/water.js';
 import { createShore } from './world/shore.js';
 import { createLighting } from './world/lighting.js';
 import { createRidges } from './world/ridges.js';
-import { BOAT_PROTO, LOOK_BLENDER } from './core/look.js';
 import { createBoatJourney } from './player/boatJourney.js';
 import { createStar, HOVER_HEIGHT } from './player/star.js';
-import { playIntro } from './player/intro.js';
 import { createLookControls } from './player/lookControls.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam, BEHIND, ABOVE, LOOK_AHEAD, LOOK_UP } from './player/followCam.js';
@@ -35,11 +32,7 @@ import { createPier } from './world/pier.js';
 import { createHud } from './ui/hud.js';
 import { createChimes } from './audio/chimes.js';
 import { createFireflies, firefliesFade } from './world/fireflies.js';
-import { playOpeningShow } from './ui/openingShow.js';
-import { playAwakening } from './ui/awakening.js';
-import { playStarfall } from './ui/starfall.js';
 import { playGardenIntro } from './ui/gardenIntro.js';
-import { createCelestialSignal } from './world/celestialSignal.js';
 import { createHeroLotus } from './world/heroLotus.js';
 import { createStarfallFx } from './world/starfallFx.js';
 import { createLotus } from './world/lotus.js';
@@ -51,15 +44,12 @@ import { createConstellation } from './world/sky.js';
 import { reducedMotion } from './core/quality.js';
 import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
+import { icon } from './ui/icons.js';
 import { createLoader } from './ui/loader.js';
 
 // ?perf=1: time each boot stage (console + window.__perf), to find slow starts.
 const PERF = new URLSearchParams(location.search).has('perf');
-// ?intro=classic: the earlier opening (the star falls into the lake) instead of the Awakening.
-// The opening: the Starfall Awakening (default); ?intro=lotus = the lotus version,
-// ?intro=classic = the original dolly (both kept for comparison).
-const INTRO = new URLSearchParams(location.search).get('intro') || 'between'; // between | starfall | lotus | classic
-const CLASSIC_INTRO = INTRO === 'classic';
+// The opening: The Garden Between Stars (ui/gardenIntro.js).
 // A returning visitor sees the opening hurried (~2.5 s; one tap ends it); Replay
 // asks for the full one on the next load. Only these two flags are stored.
 const store = (fn) => { try { return fn(); } catch { return null; } };
@@ -144,12 +134,9 @@ function boot() {
     ctx.render(dt);
   });
   const lighting = createLighting(ctx.scene);
-  // ?look=blender: three layered distant ridges and low mist (Blender garden_v5).
-  if (LOOK_BLENDER) {
-    const ridges = createRidges(ctx.scene);
-    loop.add((dt, t) => ridges.update(t)); // the fog between the ranges drifts
-    document.documentElement.classList.add('look-blender');
-  }
+  // Five layered distant ridges and low mist (Blender garden_v5).
+  const ridges = createRidges(ctx.scene);
+  loop.add((dt, t) => ridges.update(t)); // the fog between the ranges drifts
 
   let viewW = innerWidth;
   let viewH = innerHeight;
@@ -157,12 +144,8 @@ function boot() {
   function buildWorld() {
     if (world) world.dispose();
     const sky = createSky(ctx.scene, quality.settings, ctx);
-    // Planar reflection: only with ?reflect=1, and only on tiers that allow it.
-    const reflection = reflectionSwitch && quality.settings.reflect > 0
-      ? createReflection(ctx.renderer, ctx.scene, ctx.camera, quality.settings.reflect) : null;
-    if (reflection) reflection.setSize(viewW, viewH);
     perf('sky');
-    const water = createWater(ctx.scene, quality.settings, reflection);
+    const water = createWater(ctx.scene, quality.settings);
     perf('water');
     const shore = createShore(ctx.scene, quality.settings);
     perf('shore');
@@ -175,10 +158,9 @@ function boot() {
     perf('fireflies+lotus+life');
     const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); lotus.update(dt, t); life.update(dt, t); atmo.update(dt, t); });
     world = {
-      reflection,
       gust: (v) => life.gust(v),
       mistGlow: (f) => atmo.glow(f),
-      dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); atmo.dispose(); reflection?.dispose(); },
+      dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); atmo.dispose(); },
     };
   }
   buildWorld();
@@ -211,6 +193,7 @@ function boot() {
     movement.stop();
     hudUi?.closeMenu();
     hudUi?.hideHint();
+    chimes.uiOpen();
     open({ returnFocus: ctx.canvas, onClose() { star.controlEnabled = true; } });
   }
   function showCard(project) {
@@ -245,7 +228,6 @@ function boot() {
   // The garden is drawn as soon as its essential shaders are compiled; models keep
   // arriving after that (see watchingModels) and never hold the choices back.
   let shown = false;
-  let signal = null; // the opening's celestial signal (world/celestialSignal.js)
   function showGarden() {
     if (shown) return;
     shown = true;
@@ -255,14 +237,11 @@ function boot() {
       perf(`scene visible, programs ${ctx.renderer.info.programs?.length}`);
       loader?.sceneVisible();
       markReady();
-      if (loader && !CLASSIC_INTRO) {
-        // The Awakening: the lotus, the star, the meteor, NAJMA, the lanterns.
-        const play = INTRO === 'lotus' ? playAwakening : INTRO === 'starfall' ? playStarfall : playGardenIntro;
-        // ?meteor=0: the quieter celestial signal (the default meteor uses fx)
-        if (play === playGardenIntro && !signal && new URLSearchParams(location.search).get('meteor') === '0') signal = createCelestialSignal(ctx.scene);
-        intro = play({
-          root: loaderEl, loop, camera: ctx.camera, star, look, lotus: heroLotus, fx, signal, garden, lanterns, constellation, journey,
-          fireflies: firefliesFade, setReveal, gust: (v) => world?.gust?.(v), pixelRatio: () => ctx.renderer.getPixelRatio(),
+      if (loader) {
+        // The opening: the sakura, the falling star, the lake, NAJMA, the lanterns.
+        intro = playGardenIntro({
+          root: loaderEl, loop, camera: ctx.camera, star, look, lotus: heroLotus, fx, garden, lanterns, constellation, journey,
+          fireflies: firefliesFade, setReveal, gust: (v) => { world?.gust?.(v); chimes.gust(v); },
           isDrawing: () => drawing && !rewarming,
           flare: (f, dir) => lighting.flare(f, dir), hurried: RETURNING,
           lakeGlow: (f) => { lighting.wake(f); world?.mistGlow?.(f); },
@@ -270,13 +249,7 @@ function boot() {
           onReveal() { loader?.ready(); markOpened(); store(() => localStorage.setItem('sg-intro-seen', '1')); },
           onDone: afterIntro,
         });
-        if (PERF) { window.__aw = intro; window.__fx = fx; }
-      } else {
-        loader?.ready();
-        markOpened();
-        startIntro(); // ?intro=classic: the star falls into the lake as the garden appears
-        // ...while fireflies, the lanterns, NAJMA and the boat come to life.
-        if (loader) playOpeningShow({ root: loaderEl, loop, lanterns, constellation, journey, fireflies: firefliesFade });
+        if (PERF) { window.__aw = intro; window.__fx = fx; window.__chimes = chimes; }
       }
       // The fps probe only counts frames that are really drawn.
       refineTier(loop, { active: () => drawing && !rewarming })
@@ -371,11 +344,31 @@ function boot() {
   let sparksLaunched = 0;
   lanterns.setSparkTarget((l, out) => constellation.targetFor(sparksLaunched++, out));
   const total = lanterns.list.length;
-  const chimes = createChimes(); // silent until the user turns sound on
+  // Sound: ON by default (owner, 2026-12-27), one mute toggle. Browsers only allow
+  // audio after a first gesture: boot() tries at once, then the first tap / click /
+  // key anywhere starts it (except on the sound switch itself, which decides).
+  const chimes = createChimes();
+  chimes.boot();
+  let soundUi = () => {};
+  const unlockEvents = ['pointerdown', 'keydown', 'touchend'];
+  function unlockAudio(e) {
+    if (e.target?.closest?.('.sound, .aw-sound')) return;
+    chimes.unlock().then((ok) => {
+      soundUi();
+      if (ok) for (const ev of unlockEvents) removeEventListener(ev, unlockAudio, true);
+    });
+  }
+  for (const ev of unlockEvents) addEventListener(ev, unlockAudio, true);
+  // a quiet tick for the interface's buttons and links (the sound switch has its own)
+  addEventListener('click', (e) => {
+    const b = e.target?.closest?.('button, a');
+    if (b && !b.closest('.sound, .aw-sound')) chimes.uiTap();
+  }, true);
   lanterns.onIgnite((project, l) => {
     hudUi?.setProgress(lanterns.litCount, total);
     hudUi?.setLit(lanterns.list.map((x) => x.lit));
     chimes.chime(lanterns.list.indexOf(l));
+    chimes.kindle(lanterns.list.indexOf(l));
     spawnRipple(l.x, l.z, 1);
     star.pulse(0.5);
     // Let the ignition and spark play for a moment, then show the card.
@@ -385,6 +378,7 @@ function boot() {
   let finaleState = 'waiting'; // waiting -> pending -> playing -> done
   lanterns.onSparkArrive(() => {
     constellation.lightNext();
+    chimes.twinkle();
     if (lanterns.litCount === lanterns.list.length) finaleState = 'pending';
   });
 
@@ -464,9 +458,7 @@ function boot() {
       if (movement.velocity.lengthSq() > 1) hudUi.hideHint();
     }
   });
-  // After the camera has moved this frame: render the planar reflection (if on).
-  loop.add(() => world?.reflection?.update());
-  ctx.onResize((w, h) => { viewW = w; viewH = h; world?.reflection?.setSize(w, h); });
+  ctx.onResize((w, h) => { viewW = w; viewH = h; });
 
   onTierChange((settings) => {
     ctx.applyQuality(settings);
@@ -494,7 +486,7 @@ function boot() {
   const hud = el('div', 'hud');
   const firstName = projects.owner.name.split(' ')[0].toUpperCase();
   const title = el('div', 'title glass');
-  title.append(el('h1', '', `✦ ${firstName}`), el('p', '', projects.owner.tagline));
+  title.append(el('h1', '', firstName), el('p', '', projects.owner.tagline));
 
   // The one non-3D way in: the conventional website (the plain list is kept only as
   // the automatic fallback when WebGL fails or the context is lost).
@@ -509,7 +501,8 @@ function boot() {
   bright.type = 'button';
   bright.setAttribute('aria-expanded', 'false');
   bright.setAttribute('aria-controls', 'bright-menu');
-  const sun = el('span', 'icon sun-icon', '☀');
+  const sun = el('span', 'icon sun-icon');
+  sun.append(icon('sun'));
   sun.setAttribute('aria-hidden', 'true');
   bright.append(sun);
   const brightMenu = el('div', 'bright-menu');
@@ -547,28 +540,38 @@ function boot() {
   renderBrightness(getBrightness());
   onBrightnessChange((b) => { applyBrightness(b); renderBrightness(b); });
 
-  // Sound: off by default, one toggle, remembered only for this visit.
+  // Sound: on by default, one toggle, remembered only for this visit.
   const sound = el('button', 'btn bare sound');
   sound.type = 'button';
-  const note = el('span', 'icon music-icon', '♫');
+  const note = el('span', 'icon music-icon');
   note.setAttribute('aria-hidden', 'true');
+  note.append(icon('sound', 'ico-on'), icon('muted', 'ico-off'));
   sound.append(note);
   // The same switch on the opening screen (the Awakening has its own sounds).
   awSound = el('button', 'aw-sound');
   awSound.type = 'button';
+  const awIcons = [icon('sound', 'ico-on'), icon('muted', 'ico-off')];
+  const awLabel = el('span', '');
+  awSound.append(...awIcons, awLabel);
   function renderSound() {
-    sound.classList.toggle('is-muted', !chimes.enabled);
-    sound.setAttribute('aria-pressed', String(chimes.enabled));
-    sound.setAttribute('aria-label', chimes.enabled ? 'Sound on (press to mute)' : 'Sound off (press to play)');
-    sound.title = chimes.enabled ? 'Sound on' : 'Sound off';
-    awSound.textContent = chimes.enabled ? '♫ Sound on' : '♫ Sound off';
-    awSound.setAttribute('aria-pressed', String(chimes.enabled));
-    awSound.setAttribute('aria-label', chimes.enabled ? 'Sound on (press to mute)' : 'Sound off (press to play the garden’s sounds)');
+    // on + waiting for the browser = "Tap for sound" (a tap anywhere starts it)
+    const on = chimes.enabled, waiting = on && !chimes.playing;
+    sound.classList.toggle('is-muted', !on);
+    sound.setAttribute('aria-pressed', String(on));
+    sound.setAttribute('aria-label', waiting ? 'Sound on: tap to start it' : on ? 'Sound on (press to mute)' : 'Sound off (press to play)');
+    sound.title = waiting ? 'Tap for sound' : on ? 'Sound on' : 'Sound off';
+    awLabel.textContent = waiting ? 'Tap for sound' : on ? 'Sound on' : 'Sound off';
+    awSound.classList.toggle('is-muted', !on);
+    awSound.setAttribute('aria-pressed', String(on));
+    awSound.setAttribute('aria-label', waiting ? 'Sound on: tap to start it' : on ? 'Sound on (press to mute)' : 'Sound off (press to play the garden’s sounds)');
   }
   renderSound();
+  soundUi = renderSound;
   async function toggleSound(e) {
     e?.stopPropagation();
-    await chimes.setEnabled(!chimes.enabled); // creates/unlocks audio inside the tap (iOS)
+    // on but not yet allowed to play: this tap starts it (it does not mute)
+    if (chimes.enabled && !chimes.playing) await chimes.unlock();
+    else await chimes.setEnabled(!chimes.enabled); // inside the tap (iOS)
     renderSound();
   }
   sound.addEventListener('click', toggleSound);
@@ -587,7 +590,8 @@ function boot() {
   replayBtn.type = 'button';
   replayBtn.setAttribute('aria-label', 'Replay the intro');
   replayBtn.title = 'Replay the intro';
-  const replayIcon = el('span', 'icon replay-icon', '↺');
+  const replayIcon = el('span', 'icon replay-icon');
+  replayIcon.append(icon('replay'));
   replayIcon.setAttribute('aria-hidden', 'true');
   replayBtn.append(replayIcon);
   replayBtn.addEventListener('click', () => { store(() => sessionStorage.setItem('sg-replay', '1')); location.reload(); });
@@ -642,87 +646,87 @@ function boot() {
   topLeft.append(hudUi.helpButton); // "?" reopens the how-to-explore card
 
   // Boat journey prototype: optional, never on unless ?boat=1.
-  if (BOAT_PROTO) {
-    const pickRay = new Raycaster();
-    const pickNdc = new Vector2();
-    const waterPlane = new Plane(new Vector3(0, 1, 0), 0);
-    const roamHit = new Vector3();
-    const owner = projects.owner;
-    journey = createBoatJourney({
-      scene: ctx.scene, canvas: ctx.canvas, camera: ctx.camera, star, follow, uiRoot: hud, isCardOpen,
-      lanternCount: lanterns.list.length,
-      // What each stop's panel says (all from projects.json).
-      describeStop(st) {
-        const bio = (owner.bio || []).filter((t) => t && !/^TODO/i.test(t));
-        if (st.lantern !== undefined) {
-          const p = lanterns.list[st.lantern]?.project;
-          if (!p) return { kicker: 'Lantern', title: 'Lantern' };
-          const links = [];
-          if (p.links?.demo) links.push({ label: 'Live demo', href: p.links.demo });
-          if (p.links?.repo) links.push({ label: 'Code', href: p.links.repo });
-          return {
-            kicker: p.category || 'Project', title: p.title, text: p.tagline, desc: p.description, note: p.note,
-            image: p.image, className: `glass-${p.color || 'gold'}`,
-            chips: (p.tech || []).filter((t) => t && t !== 'TODO').slice(0, 5), links,
-            detailsLabel: 'Details', onDetails: () => showCard(p),
-          };
-        }
-        if (st.zone === 'about') {
-          const links = [];
-          if (owner.github) links.push({ label: 'GitHub', href: owner.github });
-          if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
-          if (owner.resume) links.push({ label: 'Résumé', href: owner.resume });
-          return {
-            kicker: 'About · the Moon Pavilion', title: owner.name, text: owner.tagline, desc: bio[0] || owner.nameMeaning,
-            links, detailsLabel: 'About me', onDetails: () => { zones[0].visited = true; showDialog((o) => openAboutCard(owner, o)); },
-          };
-        }
+  const pickRay = new Raycaster();
+  const pickNdc = new Vector2();
+  const waterPlane = new Plane(new Vector3(0, 1, 0), 0);
+  const roamHit = new Vector3();
+  const owner = projects.owner;
+  journey = createBoatJourney({
+    scene: ctx.scene, canvas: ctx.canvas, camera: ctx.camera, star, follow, uiRoot: hud, isCardOpen,
+    lanternCount: lanterns.list.length,
+    // What each stop's panel says (all from projects.json).
+    describeStop(st) {
+      const bio = (owner.bio || []).filter((t) => t && !/^TODO/i.test(t));
+      if (st.lantern !== undefined) {
+        const p = lanterns.list[st.lantern]?.project;
+        if (!p) return { kicker: 'Lantern', title: 'Lantern' };
         const links = [];
-        if (owner.email) links.push({ label: 'Email me', href: `mailto:${owner.email}` });
+        if (p.links?.demo) links.push({ label: 'Live demo', href: p.links.demo });
+        if (p.links?.repo) links.push({ label: 'Code', href: p.links.repo });
+        return {
+          kicker: p.category || 'Project', title: p.title, text: p.tagline, desc: p.description, note: p.note,
+          image: p.image, className: `glass-${p.color || 'gold'}`,
+          chips: (p.tech || []).filter((t) => t && t !== 'TODO').slice(0, 5), links,
+          detailsLabel: 'Details', onDetails: () => showCard(p),
+        };
+      }
+      if (st.zone === 'about') {
+        const links = [];
         if (owner.github) links.push({ label: 'GitHub', href: owner.github });
         if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
+        if (owner.resume) links.push({ label: 'Résumé', href: owner.resume });
         return {
-          kicker: 'Contact · the Wishing Pier', title: 'Make a wish: say hello', text: owner.email || '',
-          desc: 'Thank you for sailing through the garden.', links,
-          detailsLabel: 'Send a wish', onDetails: () => openZone(zones[1]),
+          kicker: 'About · the Moon Pavilion', title: owner.name, text: owner.tagline, desc: bio[0] || owner.nameMeaning,
+          links, detailsLabel: 'About me', onDetails: () => { zones[0].visited = true; showDialog((o) => openAboutCard(owner, o)); },
         };
-      },
-      // The boat glides into a stop: light its lantern (sparks fly to NAJMA).
-      onArrive(st) {
-        chimes.arrive();
-        if (st.lantern !== undefined) {
-          const l = lanterns.list[st.lantern];
-          if (l && !l.lit) lanterns.igniteIndex(st.lantern);
-        } else {
-          (st.zone === 'about' ? zones[0] : zones[1]).visited = true;
-        }
-      },
-      pickLantern(x, y) {
-        const r = ctx.canvas.getBoundingClientRect();
-        pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
-        pickRay.setFromCamera(pickNdc, ctx.camera);
-        const l = lanterns.pick(pickRay.ray);
-        return l ? lanterns.list.indexOf(l) : -1;
-      },
-      // Tap on open water while sailing: off the boat, and glide to where they tapped.
-      onRoam(x, y) {
-        const r = ctx.canvas.getBoundingClientRect();
-        pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
-        pickRay.setFromCamera(pickNdc, ctx.camera);
-        if (pickRay.ray.intersectPlane(waterPlane, roamHit)) { movement.glideTo(roamHit.x, roamHit.z); spawnRipple(roamHit.x, roamHit.z, 0.5); }
-        hudUi?.showHint();
-      },
-      onBoard() { intro?.skip(); hudUi?.hideHint(); hudUi?.closeMenu(); follow.resetLook(); }, // the boat takes the camera at once
-      opening: loaderEl ? {
-        element: loaderEl,
-        actions: loaderEl.querySelector('.loader-actions'),
-        whenReady: openingDone,
-        onClose: revealGarden,
-        onExplore: () => { intro?.skip(); hudUi?.showHint(); },
-      } : null,
-    });
-    if (import.meta.env.DEV || PERF) { window.__journey = journey; window.__camera = ctx.camera; window.__star = star; window.__movement = movement; window.__constellation = constellation; } // test hooks (dev, or ?perf=1)
-  }
+      }
+      const links = [];
+      if (owner.email) links.push({ label: 'Email me', href: `mailto:${owner.email}` });
+      if (owner.github) links.push({ label: 'GitHub', href: owner.github });
+      if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
+      return {
+        kicker: 'Contact · the Wishing Pier', title: 'Make a wish: say hello', text: owner.email || '',
+        desc: 'Thank you for sailing through the garden.', links,
+        detailsLabel: 'Send a wish', onDetails: () => openZone(zones[1]),
+      };
+    },
+    // The boat glides into a stop: light its lantern (sparks fly to NAJMA).
+    onArrive(st) {
+      chimes.arrive();
+      if (st.lantern !== undefined) {
+        const l = lanterns.list[st.lantern];
+        if (l && !l.lit) lanterns.igniteIndex(st.lantern);
+      } else {
+        (st.zone === 'about' ? zones[0] : zones[1]).visited = true;
+      }
+    },
+    pickLantern(x, y) {
+      const r = ctx.canvas.getBoundingClientRect();
+      pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      pickRay.setFromCamera(pickNdc, ctx.camera);
+      const l = lanterns.pick(pickRay.ray);
+      return l ? lanterns.list.indexOf(l) : -1;
+    },
+    // Tap on open water while sailing: off the boat, and glide to where they tapped.
+    onRoam(x, y) {
+      const r = ctx.canvas.getBoundingClientRect();
+      pickNdc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+      pickRay.setFromCamera(pickNdc, ctx.camera);
+      if (pickRay.ray.intersectPlane(waterPlane, roamHit)) { movement.glideTo(roamHit.x, roamHit.z); spawnRipple(roamHit.x, roamHit.z, 0.5); }
+      hudUi?.showHint();
+    },
+    onLeave() { chimes.board(true); },
+    onBoard() { chimes.board(); intro?.skip(); hudUi?.hideHint(); hudUi?.closeMenu(); follow.resetLook(); }, // the boat takes the camera at once
+    opening: loaderEl ? {
+      element: loaderEl,
+      actions: loaderEl.querySelector('.loader-actions'),
+      whenReady: openingDone,
+      onClose: revealGarden,
+      onExplore: () => { intro?.skip(); hudUi?.showHint(); },
+    } : null,
+  });
+  if (import.meta.env.DEV || PERF) { window.__journey = journey; window.__camera = ctx.camera; window.__star = star; window.__movement = movement; window.__constellation = constellation; } // test hooks (dev, or ?perf=1)
+
 
   let list = null;
   function openList(opts = {}) {
@@ -791,20 +795,10 @@ function boot() {
   ]).then(showGarden);
   setTimeout(() => loader?.recover(), 8000);
 
-  function startIntro() {
-  if (intro) return;
-  intro = playIntro({
-    star, camera: ctx.camera, loop, uiRoot: ui, look, veil: !loader,
-    lookStart: new Vector3(0, 22, -40),
-    onDone: afterIntro,
-  });
-  }
   function afterIntro() {
     {
       follow.start(look);
-      // The star takes keys / taps from here (only intro.js, the classic opening,
-      // used to switch this on: after the other openings the star did not move
-      // until a card had been opened and closed).
+      // The star takes keys / taps from here on.
       if (!journey?.sailing) star.controlEnabled = true;
       if (!journey?.opening) hudUi.showHint(); // the opening offers the way in first
       // Dev-only test hook: ?glide=x,z sends the star somewhere after the intro.

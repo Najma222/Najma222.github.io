@@ -3,8 +3,6 @@ import {
   Mesh, Points, ShaderMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3,
 } from 'three';
 import { reducedMotion, starCount } from '../core/quality.js';
-import { REFLECT_LAYER } from './layers.js';
-import { LOOK_BLENDER } from '../core/look.js';
 
 export const SKY_RADIUS = 220;
 const STAR_RADIUS = SKY_RADIUS * 0.97;
@@ -23,7 +21,7 @@ const MOON_V = new Vector3().crossVectors(MOON_U, MOON_DIR).normalize();
 
 // Shared with water.js so the lake reflects exactly the same sky.
 // Colours from CLAUDE.md "Visibility rules" (sRGB hex, converted to linear).
-// ?look=blender: the world gradient of assets/prototypes/sg_garden_prototype.blend
+// The world gradient of assets/prototypes/sg_garden_prototype.blend
 // (linear values, read straight from its colour ramp), shown through AgX at
 // exposure 1 with no gain, so it reaches the screen as it does in Blender.
 const BLENDER_SKY = {
@@ -87,10 +85,10 @@ float mirrorShimmer(vec3 w) {
 `;
 
 export const skyUniforms = {
-  uZenith: { value: LOOK_BLENDER ? BLENDER_SKY.zenith : new Color(0x1a2766) },
-  uMid: { value: LOOK_BLENDER ? BLENDER_SKY.mid : new Color(0x2f4398) },
-  uGlow: { value: LOOK_BLENDER ? BLENDER_SKY.glow : new Color(0x7f8fe0) },
-  uViolet: { value: LOOK_BLENDER ? BLENDER_SKY.violet : new Color(0xb79cf0) },
+  uZenith: { value: BLENDER_SKY.zenith },
+  uMid: { value: BLENDER_SKY.mid },
+  uGlow: { value: BLENDER_SKY.glow },
+  uViolet: { value: BLENDER_SKY.violet },
   // The moon is a FIXED point in the world (MOON_POS, below); these are written each
   // frame as seen from the sky dome's centre, so it keeps its place while you move.
   uMoonDir: { value: MOON_DIR.clone() },
@@ -108,7 +106,7 @@ export const skyUniforms = {
   // ACES at exposure >= 1.2 brightens everything ~2.5x (three scales by
   // exposure / 0.6). This gain is calibrated from screenshots so the colours
   // that reach the screen match the CLAUDE.md hex values.
-  uGain: { value: LOOK_BLENDER ? 1.0 : 0.42 },
+  uGain: { value: 1.0 },
 };
 
 export const SKY_GLSL = /* glsl */ `
@@ -131,11 +129,11 @@ uniform float uGain;
 // a little brighter toward the moon.
 vec3 skyBase(vec3 d) {
   float h = d.y;
-  vec3 c = mix(uViolet, uGlow, smoothstep(${LOOK_BLENDER ? '-0.01, 0.03' : '-0.02, 0.07'}, h));
-  c = mix(c, uMid, smoothstep(${LOOK_BLENDER ? '0.025, 0.2' : '0.06, 0.34'}, h));
-  c = mix(c, uZenith, smoothstep(${LOOK_BLENDER ? '0.18, 0.8' : '0.3, 0.95'}, h));
+  vec3 c = mix(uViolet, uGlow, smoothstep(-0.01, 0.03, h));
+  c = mix(c, uMid, smoothstep(0.025, 0.2, h));
+  c = mix(c, uZenith, smoothstep(0.18, 0.8, h));
   float m = max(dot(d, uMoonDir), 0.0);
-  c += uGlow * (0.22 * pow(m, 8.0) + 0.06 * pow(m, 2.0)) * ${LOOK_BLENDER ? '0.45' : '1.0'};
+  c += uGlow * (0.22 * pow(m, 8.0) + 0.06 * pow(m, 2.0)) * 0.45;
   return (c + uLift * uGlow * 0.35) * uGain;
 }
 
@@ -148,7 +146,7 @@ vec3 moon(vec3 d) {
               + smoothstep(0.32, 0.0, length(q - vec2(0.25, -0.12))) * 0.8
               + smoothstep(0.22, 0.0, length(q - vec2(0.05, 0.45))) * 0.6;
   float mc = max(m, 0.0);
-  float halo = (pow(mc, 900.0) * 0.45 + pow(mc, 90.0) * 0.14) * uGain * ${LOOK_BLENDER ? '0.75' : '1.6'};
+  float halo = (pow(mc, 900.0) * 0.45 + pow(mc, 90.0) * 0.14) * uGain * 0.75;
   vec3 analytic = uMoonColor * disc * (0.95 - 0.25 * maria);
   // Textured disc: the baked image spans q = -1..1 (the sphere touches its edges);
   // its alpha is the antialiased limb. Kept mid-range so the tone mapper does
@@ -343,7 +341,6 @@ export function createSky(scene, settings, { camera, renderer }) {
   dome.name = 'skyDome';
   dome.renderOrder = -10;
   dome.frustumCulled = false;
-  dome.layers.enable(REFLECT_LAYER); // the moon and sky in the planar reflection
 
   const starGeo = buildStarGeometry(starCount(settings));
   const starMat = starMaterial(false);

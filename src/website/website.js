@@ -10,6 +10,7 @@
 // ?preview=1 renders the admin's DRAFTS from this browser's storage (never shipped).
 import './website.css';
 import { loadPortfolio, toOwner, mergeContent } from '../data/source.js';
+import { icon } from '../ui/icons.js';
 
 const BASE = import.meta.env.BASE_URL;
 const STATUS = { live: 'Live', 'repo-only': 'Code available', 'in-progress': 'In progress', planned: 'Planned' };
@@ -42,7 +43,7 @@ function ext(text, href, cls = '') {
   if (!url) return null;
   const mail = url.startsWith('mailto:');
   return h('a', { class: cls, href: url, target: mail ? null : '_blank', rel: mail ? null : 'noopener noreferrer' },
-    text, mail ? null : h('span', { class: 'arrow', 'aria-hidden': 'true' }, ' ↗'), mail ? null : h('span', { class: 'sr-only' }, ' (opens in a new tab)'));
+    text, mail ? null : icon('external', 'arrow'), mail ? null : h('span', { class: 'sr-only' }, ' (opens in a new tab)'));
 }
 const fmtDate = (d) => { try { return new Date(d + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'short' }); } catch { return d; } };
 const yearOf = (p) => String(p.endedOn || p.startedOn || '').slice(0, 4);
@@ -162,7 +163,7 @@ function nav(T, owner, sections) {
     h('li', { class: 'nav-garden-item' }, h('a', { href: BASE, class: 'nav-garden' }, h('span', { class: 'orb', 'aria-hidden': 'true' }), T.gardenLinkLabel)));
   const toggle = h('button', { class: 'nav-toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'nav-links' }, h('span', { class: 'sr-only' }, 'Menu'), h('span', { class: 'bars', 'aria-hidden': 'true' }));
   const bar = h('header', { class: 'topbar' },
-    h('a', { class: 'brand', href: '#top' }, h('span', { class: 'brand-star', 'aria-hidden': 'true' }, '✦'), T.brand || owner.name),
+    h('a', { class: 'brand', href: '#top' }, h('span', { class: 'brand-star', 'aria-hidden': 'true' }), T.brand || owner.name),
     h('nav', { 'aria-label': 'Sections' }, toggle, menu));
   function close() { bar.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }
   toggle.addEventListener('click', () => { const o = !bar.classList.contains('open'); bar.classList.toggle('open', o); toggle.setAttribute('aria-expanded', String(o)); });
@@ -186,9 +187,9 @@ function hero(T, owner, focus, projects) {
         head,
         real(T.heroSubtitle) ? h('p', { class: 'hero-sub' }, T.heroSubtitle) : null,
         h('div', { class: 'hero-actions' },
-          projects.length ? h('a', { class: 'btn btn-primary', href: '#work' }, T.heroPrimaryLabel, h('span', { class: 'btn-arrow', 'aria-hidden': 'true' }, '→')) : null,
+          projects.length ? h('a', { class: 'btn btn-primary', href: '#work' }, T.heroPrimaryLabel, icon('right', 'btn-arrow')) : null,
           h('a', { class: 'btn btn-ghost', href: '#contact' }, T.heroSecondaryLabel)),
-        h('a', { class: 'hero-garden', href: BASE }, h('span', { class: 'orb', 'aria-hidden': 'true' }), T.gardenLinkLabel, h('span', { class: 'sr-only' }, ' (the interactive 3D version)'), h('span', { 'aria-hidden': 'true' }, ' →'))),
+        h('a', { class: 'hero-garden', href: BASE }, h('span', { class: 'orb', 'aria-hidden': 'true' }), T.gardenLinkLabel, h('span', { class: 'sr-only' }, ' (the interactive 3D version)'), icon('right'))),
       starChart(real(owner.nameMeaning) ? owner.nameMeaning : '')),
     focus.length ? h('div', { class: 'focus-strip' }, h('ul', { 'aria-label': 'Focus' }, focus.map((f) => h('li', {}, f)))) : null);
 }
@@ -264,7 +265,7 @@ function featureEntry(p, n, openDetail) {
       real(p.description) ? h('p', { class: 'feature-desc' }, p.description) : null,
       tech.length ? h('ul', { class: 'tech', 'aria-label': 'Technologies' }, tech.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'feature-actions' },
-        h('button', { class: 'plink more', type: 'button', onclick: () => openDetail(p) }, 'Read more', h('span', { class: 'sr-only' }, ` about ${p.title}`), h('span', { 'aria-hidden': 'true' }, ' →')),
+        h('button', { class: 'plink more', type: 'button', onclick: () => openDetail(p) }, 'Read more', h('span', { class: 'sr-only' }, ` about ${p.title}`), icon('right', 'more-arrow')),
         projectLinks(p, 'plinks inline'))),
     img ? h('button', { class: 'feature-media', type: 'button', onclick: () => openDetail(p), 'aria-label': `Open ${p.title}` }, h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' })) : null);
 }
@@ -278,7 +279,7 @@ function indexRow(p, n, openDetail) {
       h('span', { class: 'row-title' }, p.title, p.draft ? h('span', { class: 'draft' }, 'Draft') : null),
       h('span', { class: 'row-tag' }, real(p.tagline) ? p.tagline : ''),
       h('span', { class: 'row-meta' }, [STATUS[p.status] || p.status, tech[0]].filter(real).join(' · ')),
-      h('span', { class: 'row-arrow', 'aria-hidden': 'true' }, '→')));
+      icon('right', 'row-arrow')));
 }
 
 function work(T, projects, openDetail, num) {
@@ -330,7 +331,7 @@ function mailLink(email) {
   const at = email.indexOf('@');
   const parts = at > 0 ? [h('span', { class: 'mail-part' }, email.slice(0, at)), h('wbr'), h('span', { class: 'mail-part' }, email.slice(at))]
     : [h('span', { class: 'mail-part' }, email)];
-  const a = h('a', { class: 'contact-mail', href: `mailto:${email}` }, ...parts, h('span', { class: 'mail-arrow', 'aria-hidden': 'true' }, '↗'));
+  const a = h('a', { class: 'contact-mail', href: `mailto:${email}` }, ...parts, icon('external', 'mail-arrow'));
   a.style.setProperty('--chars', String(Math.max(12, email.length + 1)));
   return a;
 }
@@ -338,8 +339,8 @@ function mailLink(email) {
 function footer(T, owner) {
   return h('footer', { class: 'foot' },
     h('p', {}, real(T.footerText) ? T.footerText : `© ${new Date().getFullYear()} ${owner.name}`),
-    h('a', { class: 'foot-garden', href: BASE }, h('span', { class: 'orb', 'aria-hidden': 'true' }), T.gardenLinkLabel, h('span', { 'aria-hidden': 'true' }, ' →')),
-    h('a', { class: 'foot-top', href: '#top' }, 'Back to top ', h('span', { 'aria-hidden': 'true' }, '↑')));
+    h('a', { class: 'foot-garden', href: BASE }, h('span', { class: 'orb', 'aria-hidden': 'true' }), T.gardenLinkLabel, icon('right')),
+    h('a', { class: 'foot-top', href: '#top' }, 'Back to top', icon('up')));
 }
 
 // ---------- project detail dialog (full description, technologies, gallery, links) ----------
@@ -369,7 +370,7 @@ function detailDialog() {
     const yr = yearOf(p);
     const status = STATUS[p.status] || p.status;
     dlg.replaceChildren(h('div', { class: `d-wrap accent-${p.color || 'gold'} ${imgs.length ? 'has-img' : ''}` },
-      h('button', { class: 'd-close', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×'),
+      h('button', { class: 'd-close', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close')),
       h('header', { class: 'd-head' },
         p.category ? h('p', { class: 'meta' }, h('span', {}, p.category)) : null,
         h('h2', { id: 'd-title' }, p.title),

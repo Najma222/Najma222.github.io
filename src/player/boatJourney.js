@@ -21,9 +21,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildRoute } from '../world/boatRoute.js';
 import { clampToWater, NAV_MARGIN } from '../world/pond.js';
-import { REFLECT_LAYER } from '../world/layers.js';
 import { reducedMotion } from '../core/quality.js';
 import { el } from '../ui/dom.js';
+import { icon } from '../ui/icons.js';
 import { HOVER_HEIGHT } from './star.js';
 
 // The approved boat (v2: 4.2 m, sculling oar). Source: assets/prototypes/sg_boat_prototype_v2.blend.
@@ -55,7 +55,7 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 function wrap(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
 
 export function createBoatJourney({
-  scene, canvas, camera, star, follow, uiRoot, isCardOpen, describeStop, onArrive, pickLantern, onBoard,
+  scene, canvas, camera, star, follow, uiRoot, isCardOpen, describeStop, onArrive, pickLantern, onBoard, onLeave,
   onRoam, // (clientX, clientY): a tap on open water while sailing = leave the boat and glide there
   boardLabel = 'Board the boat', // the floating button over the boat in free exploration
   opening = null, // { name, tagline, onList, onExplore }: the first-screen title moment
@@ -102,13 +102,11 @@ export function createBoatJourney({
       const c = BOAT_COLOURS[src.name];
       if (c) mat.color.setRGB(c[0], c[1], c[2]); else mat.color.copy(src.color);
       const m = new Mesh(geo, mat);
-      m.layers.enable(REFLECT_LAYER);
       boat.add(m);
       disposables.push(geo, mat);
     }
     gltf.scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } });
   }).catch((err) => console.warn('Boat model failed to load (the journey still works, without a boat).', err));
-  boat.layers.enable(REFLECT_LAYER);
   scene.add(boat);
 
   // --- state ---
@@ -157,7 +155,8 @@ export function createBoatJourney({
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   // Free mode: one small button brings the boat back (no recurring hint chip).
   const startChip = el('div', 'boat-start');
-  const startBtn = el('button', 'btn bare boat-take', '⛵ Boat');
+  const startBtn = el('button', 'btn bare boat-take');
+  startBtn.append(icon('boat'), ' Boat');
   startBtn.type = 'button';
   startBtn.setAttribute('aria-label', 'Sail the garden by boat');
   startChip.append(startBtn);
@@ -176,7 +175,7 @@ export function createBoatJourney({
     rail.append(b);
     return b;
   });
-  const leaveBtn = el('button', 'btn bare boat-leave', '↩ Leave the boat');
+  const leaveBtn = el('button', 'btn bare boat-leave', 'Leave the boat');
   leaveBtn.type = 'button';
   const sailHint = el('p', 'boat-sailhint glass', coarse ? 'Swipe up to sail on · tap the water to roam' : 'Scroll to sail on · click the water to roam');
   // Keyboard users: a quiet second line, shown only once a key has been used
@@ -275,7 +274,8 @@ export function createBoatJourney({
       for (const c of d.chips) ul.append(el('li', '', c));
       panel.append(ul);
     }
-    const hide = el('button', 'boat-stop-close', '✕');
+    const hide = el('button', 'boat-stop-close');
+    hide.append(icon('close'));
     hide.type = 'button';
     hide.setAttribute('aria-label', 'Hide this panel');
     hide.addEventListener('click', () => { panel.classList.remove('show'); panel.hidden = true; });
@@ -323,7 +323,8 @@ export function createBoatJourney({
 
   // Floating "Board the boat" button over the boat while exploring nearby: a real
   // button (keyboard reachable), hidden while sailing, far away or off-screen.
-  const boardBtn = el('button', 'boat-board off', `⛵ ${boardLabel}`);
+  const boardBtn = el('button', 'boat-board off');
+  boardBtn.append(icon('boat'), ` ${boardLabel}`);
   boardBtn.type = 'button';
   boardBtn.tabIndex = -1;
   boardBtn.addEventListener('click', () => boardHere());
@@ -383,6 +384,7 @@ export function createBoatJourney({
   function leaveBoat() {
     if (!sailing) return;
     sailing = false;
+    onLeave?.();
     fling = 0;
     target = P;
     follow.setDirector(null);

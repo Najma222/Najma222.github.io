@@ -4,6 +4,7 @@
 // polite live region.
 import { Vector3 } from 'three';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -13,7 +14,7 @@ export function createHud(root, { destinations, onJump }) {
   progress.setAttribute('role', 'status');
   progress.setAttribute('aria-live', 'polite');
   const progressText = el('span', 'progress-text');
-  // One dot per project, in its own colour (shown with ?look=blender, where the
+  // One dot per project, in its own colour (the
   // lanterns themselves are all warm candlelight): hollow = unlit, filled = lit.
   const dotsWrap = el('span', 'progress-dots');
   dotsWrap.setAttribute('aria-hidden', 'true');
@@ -27,7 +28,7 @@ export function createHud(root, { destinations, onJump }) {
   // --- edge arrow ---
   const arrow = el('div', 'edge-arrow');
   arrow.setAttribute('aria-hidden', 'true');
-  arrow.append(el('span', '', '➤'));
+  arrow.append(icon('pointer', 'ico-fill'));
   arrow.hidden = true;
 
   // --- jump menu ---
@@ -36,8 +37,9 @@ export function createHud(root, { destinations, onJump }) {
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('aria-controls', 'jump-menu');
-  const compass = el('span', 'icon', '✦');
+  const compass = el('span', 'icon');
   compass.setAttribute('aria-hidden', 'true');
+  compass.append(icon('compass'));
   toggle.append(compass, el('span', '', 'Jump to'));
   const menu = el('ul', 'jump-menu glass');
   menu.id = 'jump-menu';

@@ -153,7 +153,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
   padding:6px 12px; font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--white); }
 .edge-arrow{ position:fixed; left:0; top:0; width:40px; height:40px; margin:-20px 0 0 -20px;
   display:flex; align-items:center; justify-content:center; pointer-events:none;
-  color:var(--gold); font-size:22px; text-shadow:0 0 10px rgba(240,180,41,.8);
+  color:var(--gold); font-size:22px; filter:drop-shadow(0 0 6px rgba(240,180,41,.8));
   transition:opacity .3s ease; }
 #ui > .edge-arrow{ pointer-events:none; }
 .edge-arrow[hidden]{ display:none; }
@@ -202,10 +202,10 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 #ui > .vignette{ pointer-events:none; }
 .sound[aria-pressed="true"] .icon{ color:var(--gold); }
 
-/* ?look=blender: project colours live in the UI (the lanterns are all warm). */
+/* Project colours live in the UI (the lanterns are all warm). */
 .progress-dots, .jump-kind .pdot{ display:none; }
-.look-blender .progress-dots{ display:inline-flex; gap:5px; margin-right:9px; vertical-align:middle; }
-.look-blender .jump-kind .pdot{ display:inline-block; margin-right:6px; vertical-align:middle; }
+.progress-dots{ display:inline-flex; gap:5px; margin-right:9px; vertical-align:middle; }
+.jump-kind .pdot{ display:inline-block; margin-right:6px; vertical-align:middle; }
 .pdot{ width:8px; height:8px; border-radius:50%; border:1.5px solid currentColor; box-sizing:border-box; }
 .pdot.is-lit{ background:currentColor; box-shadow:0 0 6px currentColor; }
 .pdot-gold{ color:var(--gold); }
@@ -272,8 +272,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .opening-actions{ display:flex; flex-wrap:wrap; justify-content:center; gap:10px; margin-top:8px; }
 .btn-gold{ border-color:rgba(255,184,92,.75) !important; color:#1a1205 !important; background:linear-gradient(#ffcf8a, #ffb85c) !important; font-weight:500; }
 .opening-cue{ margin-top:14px; font:12px 'JetBrains Mono', monospace; letter-spacing:.14em; color:#ffcf8a; animation:cue 2.2s ease-in-out infinite; }
-.opening-cue::after{ content:' ↓'; }
-#loader .opening-cue::after{ content:none; }
+.opening-cue::after{ content:none; }
 @keyframes cue{ 0%,100%{ opacity:.45; transform:translateY(0); } 50%{ opacity:1; transform:translateY(4px); } }
 .has-opening .title, .has-opening .hint, .is-sailing .title{ opacity:0; pointer-events:none; transition:opacity .5s; }
 .is-sailing .hint{ display:none; }
@@ -297,7 +296,9 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
   padding:0; background:none; border:0; }
 .boat-take{ min-height:44px; }
 .music-icon{ font-size:17px; line-height:1; }
-.sound.is-muted .music-icon{ opacity:.55; text-decoration:line-through; text-decoration-thickness:2px; }
+.sound.is-muted .music-icon{ opacity:.6; }
+.ico-off, .is-muted .ico-on{ display:none; }
+.is-muted .ico-off{ display:inline-block; }
 /* While the loading / opening screen is up, only "view as list" sits above it (the
    recruiter fast path); the rest of the HUD waits for the visitor's choice. */
 #ui{ z-index:51; }
@@ -330,7 +331,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 .bright-wrap{ position:relative; display:flex; align-items:center; }
 .sun-icon{ transition:opacity .2s, transform .2s; }
 .brightness[data-level="dim"] .sun-icon{ opacity:.55; transform:scale(.85); }
-.brightness[data-level="bright"] .sun-icon{ color:var(--gold); text-shadow:0 0 10px rgba(240,180,41,.8); }
+.brightness[data-level="bright"] .sun-icon{ color:var(--gold); filter:drop-shadow(0 0 6px rgba(240,180,41,.8)); }
 .bright-menu{ display:flex; align-items:center; }
 .bright-menu[hidden]{ display:none; }
 .bright-step{ padding:8px 8px; font-size:11px; color:var(--muted-on-glass); }
@@ -352,3 +353,11 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 /* The HUD's Website link steps aside while the opening shows its own Website
    choices (no two links to the same page on screen at once). */
 body:has(#loader.awakening) .skip, .has-opening .skip{ visibility:hidden; }
+
+/* line icons (src/ui/icons.js) */
+.ico{ width:1.15em; height:1.15em; flex:none; vertical-align:-0.2em; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; overflow:visible; }
+.ico-fill{ fill:currentColor; stroke-width:1.2; }
+.ico-sm{ width:.85em; height:.85em; vertical-align:-0.05em; }
+/* bare HUD controls: the icon gets the same dark halo as their text */
+.bare .ico, .boat-board .ico{ filter:drop-shadow(0 1px 2px rgba(0,0,0,.85)); }
+.boat-take .ico, .boat-board .ico{ margin-right:2px; }

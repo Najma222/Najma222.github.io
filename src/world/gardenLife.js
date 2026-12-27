@@ -22,7 +22,6 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reducedMotion } from '../core/quality.js';
 import { mulberry32 } from './sky.js';
 import { groundAt } from './shore.js';
-import { REFLECT_LAYER } from './layers.js';
 import { BRIDGE, ISLAND, PAVILION, PIER, SHORE_POINTS, ZIGZAG, LANTERN_SLOTS, navDist, waterDist } from './pond.js';
 
 const KIT_URL = `${import.meta.env.BASE_URL}models/garden/cherry_kit_v3.glb`;
@@ -412,7 +411,6 @@ export function createGardenLife(scene, settings, renderer) {
         m.position.set(x, y, z);
         m.rotation.y = yaw;
         m.scale.setScalar(sc);
-        m.layers.enable(REFLECT_LAYER);
       }
     }
     plantShore(kit);
@@ -484,7 +482,6 @@ export function createGardenLife(scene, settings, renderer) {
         }
       }
       mesh.count = n;
-      mesh.layers.enable(REFLECT_LAYER);
       add(mesh);
       disposables.push({ dispose: () => mesh.dispose() });
     }

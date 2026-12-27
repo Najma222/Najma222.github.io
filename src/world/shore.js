@@ -11,8 +11,6 @@ import {
 } from 'three';
 import { mulberry32 } from './sky.js';
 import { PAVILION_FLOOR_Y } from './lanternSupports.js';
-import { REFLECT_LAYER } from './layers.js';
-import { LOOK_BLENDER } from '../core/look.js';
 import {
   ISLAND, POND_CENTRE, POND_REACH, SHORE_POINTS, OUTER_SHORE_COUNT, navDist, waterDist,
   BRIDGE, ZIGZAG, PIER,
@@ -53,11 +51,11 @@ function terrainGeometry(segments) {
   const R = rings.length;
   const pos = new Float32Array((segments + 1) * R * 3);
   const col = new Float32Array((segments + 1) * R * 3);
-  // ?look=blender: dark earth and moss (Blender's banks are nearly black; the
+  // Dark earth and moss (Blender's banks are nearly black; the
   // moonlight and the lanterns model them).
-  const wet = new Color(LOOK_BLENDER ? 0x2a2e38 : 0x6f7aa8);
-  const sand = new Color(LOOK_BLENDER ? 0x3c3d48 : 0x9aa6d6);
-  const grass = new Color(LOOK_BLENDER ? 0x2a3a3a : 0x4a5a96);
+  const wet = new Color(0x2a2e38);
+  const sand = new Color(0x3c3d48);
+  const grass = new Color(0x2a3a3a);
   const c = new Color();
   let k = 0;
   for (let i = 0; i <= segments; i++) {
@@ -97,7 +95,7 @@ function terrainGeometry(segments) {
 function glowGeometry() {
   const offs = [-1.2, -0.25, 0.3]; // along the outward normal (into the water is -)
   const bright = [0, 1, 0];
-  const cyan = new Color(0xaab8e6).multiplyScalar(LOOK_BLENDER ? 0.1 : 0.28);
+  const cyan = new Color(0xaab8e6).multiplyScalar(0.1);
   const loops = [
     SHORE_POINTS.slice(0, OUTER_SHORE_COUNT),
     SHORE_POINTS.slice(OUTER_SHORE_COUNT),
@@ -171,7 +169,7 @@ export function createShore(scene, settings) {
 
   const bank = new Mesh(
     keep(terrainGeometry(s >= 1 ? 192 : s >= 0.5 ? 160 : 120)),
-    keep(new MeshLambertMaterial({ vertexColors: true, emissive: LOOK_BLENDER ? 0x020308 : 0x161f45 })),
+    keep(new MeshLambertMaterial({ vertexColors: true, emissive: 0x020308 })),
   );
   bank.name = 'shoreBank';
 
@@ -186,7 +184,7 @@ export function createShore(scene, settings) {
 
   const ridge = new Mesh(
     keep(ridgeGeometry()),
-    keep(new MeshBasicMaterial({ color: LOOK_BLENDER ? 0x10142a : 0x2b3775, side: DoubleSide, fog: false })),
+    keep(new MeshBasicMaterial({ color: 0x10142a, side: DoubleSide, fog: false })),
   );
   ridge.name = 'ridge';
 
@@ -199,9 +197,7 @@ export function createShore(scene, settings) {
   const stoneCount = Math.round(90 * s) + 18;
   const stones = new InstancedMesh(
     keep(new DodecahedronGeometry(1, 0)),
-    keep(new MeshLambertMaterial(LOOK_BLENDER
-      ? { color: 0x6e7178, emissive: 0x020306, flatShading: true } // granite, as in Blender
-      : { color: 0x8794c4, emissive: 0x1a2550, flatShading: true })),
+    keep(new MeshLambertMaterial({ color: 0x6e7178, emissive: 0x020306, flatShading: true })), // granite, as in Blender
     stoneCount,
   );
   stones.name = 'stones';
@@ -223,7 +219,7 @@ export function createShore(scene, settings) {
     { x: ZIGZAG[ZIGZAG.length - 1][0], z: ZIGZAG[ZIGZAG.length - 1][1] }, PIER.start];
   const mossCount = Math.round(60 * s) + 16;
   const moss = new InstancedMesh(stones.geometry, keep(new MeshLambertMaterial({
-    color: LOOK_BLENDER ? 0x3d5f5a : 0x5f8a86, emissive: 0x020504, flatShading: true,
+    color: 0x3d5f5a, emissive: 0x020504, flatShading: true,
   })), mossCount);
   moss.name = 'moss';
   for (let i = 0; i < mossCount; i++) {
@@ -241,7 +237,6 @@ export function createShore(scene, settings) {
 
   group.add(stones, moss);
   // Bank, ridge, stones and moss show in the planar reflection; not the glow line.
-  for (const o of [bank, ridge, stones, moss]) o.layers.enable(REFLECT_LAYER);
   scene.add(group);
 
   return {

@@ -34,8 +34,9 @@ A single small Node process, no framework, one dependency (`mysql2`).
    npm run dev                  # in a second terminal: http://localhost:5173/admin/
    ```
    Vite proxies `/api` and `/uploads` to the server, so the admin works with the same
-   same-origin cookie as in production. Or `npm run build && npm start` and open
-   `http://localhost:8787/admin/`.
+   same-origin cookie as in production. Or `npm run build:cms && npm start` and open
+   `http://localhost:8787/admin/` (`npm run build:cms` = the site plus the private
+   admin page; the public `npm run build` for GitHub Pages leaves the admin out).
 
 ## Security summary
 

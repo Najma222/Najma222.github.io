@@ -37,8 +37,11 @@ Railway or GitHub**.
    and starts a first build. It may fail until the database and variables exist;
    that is expected.
 
-Railway reads `railway.json` in the repository: it builds with `npm run build`,
-starts with `npm start`, and checks `/api/health`.
+Railway reads `railway.json` in the repository: it builds with `npm run build:cms`
+(the site **plus** the private `/admin/` page), starts with `npm start`, and checks
+`/api/health`. The public GitHub Pages build (`npm run build`) never contains the
+admin page: it only exists on this server, at `https://<your service domain>/admin/`,
+reachable from any device once you sign in.
 
 ## 3. Add the MySQL database
 
@@ -221,7 +224,7 @@ For the public site on `yourdomain.com`: GitHub repository → **Settings** → 
 * **Secrets live only in Railway variables.** The browser never receives the database
   password or the GitHub token. `.env` files are git-ignored; never commit one.
 * **Moving away from Railway later:** the server is plain Node 24 + MySQL 8. Any host
-  that runs `npm run build && npm start` with the same variables, a MySQL database
+  that runs `npm run build:cms && npm start` with the same variables, a MySQL database
   and a persistent folder for `UPLOAD_DIR` works.
 * **One domain, later:** the server already serves the whole built site (garden,
   `/website/`, `/admin/`). If you ever want everything on a single host, point

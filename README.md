@@ -128,18 +128,21 @@ Link previews (WhatsApp, LinkedIn, Slack) use `public/og-image.jpg` and the
 `og:` / `twitter:` tags in `index.html`. If you ever move the site to another
 URL, update the absolute URLs there.
 
-## Manage projects from `/admin/` (optional backend)
+## Manage content from `/admin/` (private, optional backend)
 
-The garden reads its projects from one place (`src/data/source.js`):
-- **Without a backend** (default): the bundled seed `src/data/projects.json`.
-- **With Supabase** configured: the `projects` table, published rows only, and
-  the private dashboard at `/admin/` (local: http://localhost:5173/admin/).
+The site reads its projects and texts from one place (`src/data/source.js`): the
+bundled `src/data/projects.json` and `src/data/content.json`, a build-time snapshot of
+what is published in the CMS (Node + MySQL, `server/`). The public site never talks
+to the database.
 
-Setup, SQL, security model and a verification checklist: **`supabase/README.md`**.
-Environment variables: copy `.env.example` to `.env.local` (git-ignored). Only the
-public anon key ever goes in a `VITE_` variable; never the service_role key.
-Owner details (name, bio, links) live in `src/data/owner.json`.
+The admin page is **not** part of the public GitHub Pages build (`npm run build`). It
+is built only for the CMS server (`npm run build:cms`, used by `railway.json`) and lives
+at `https://<your CMS address>/admin/`, open from any device after signing in.
+Locally: `npm run server:dev` + `npm run dev`, then http://localhost:5173/admin/.
+
+Setup and security model: **`server/README.md`**; going online: **`docs/RAILWAY.md`**.
+Secrets stay in server environment variables (never in `VITE_` variables or Git).
 
 ### URL switches
-- `?look=classic`: the original look · `?comp=near`: nearer camera · `?boat=0`: no boat journey
-- `?reflect=1`: planar water reflection (high / medium tiers) · `?tier=high|medium|low`
+- `?tier=high|medium|low` (force a quality tier) · `?scale=0.8` (force a render scale)
+- `?perf=1` (boot timings) · `?intro=1` (always play the full opening)

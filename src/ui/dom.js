@@ -1,3 +1,5 @@
+import { icon } from './icons.js';
+
 export function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -12,9 +14,7 @@ export function link(text, href, { external = true } = {}) {
   if (external) {
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    const arrow = el('span', '', ' ↗');
-    arrow.setAttribute('aria-hidden', 'true');
-    a.append(arrow, el('span', 'sr-only', ' (opens in a new tab)'));
+    a.append(' ', icon('external', 'ico-sm'), el('span', 'sr-only', ' (opens in a new tab)'));
   }
   return a;
 }

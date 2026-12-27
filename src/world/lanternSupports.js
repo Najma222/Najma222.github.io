@@ -9,7 +9,7 @@
 export const KIT_HOOKS = {
   arm: { x: 1.55, y: 3.88, z: 0 },      // tip of the cedar arm (the arm reaches +x)
   deck: { x: 0, y: 3.78, z: 0 },        // centre of the frame's beam
-  eave: { x: 0, y: 3.44, z: 2.96 },     // bracket under the moon pavilion's front eave (pavilion.glb, +z)
+  eave: { x: 0, y: 3.44, z: 2.96 },     // bracket under the moon pavilion's front eave (pavilion_v2.glb, +z)
 };
 export const ARM_SCALE = 0.88;   // arm / deck kit scale per unit of lantern scale
 // pavilion_v2.glb is modelled in metres; shown 22% larger (2026-12-26) so the Moon

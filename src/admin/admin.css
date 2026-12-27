@@ -50,7 +50,7 @@ input[type=file]{ padding:8px; }
 .row-text{ display:grid; min-width:0; }
 .row-text strong{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .row-actions{ display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
-.icon{ width:36px; height:36px; border-radius:8px; border:1px solid var(--line); background:none; color:var(--text); cursor:pointer; }
+.icon{ display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:8px; border:1px solid var(--line); background:none; color:var(--text); cursor:pointer; }
 .icon:disabled{ opacity:.3; }
 .badge{ font:11px 'JetBrains Mono', monospace; padding:4px 9px; border-radius:999px; border:1px solid; white-space:nowrap; }
 .badge.pub{ color:#7fe0a8; border-color:rgba(127,224,168,.5); }
@@ -88,7 +88,7 @@ input[type=file]{ padding:8px; }
 .quick{ display:flex; flex-wrap:wrap; gap:8px; }
 .plain{ list-style:none; padding:0; display:grid; gap:4px; }
 .linkbtn{ background:none; border:0; color:var(--amber); font:inherit; cursor:pointer; padding:8px 0; min-height:36px; text-align:left; text-decoration:underline; text-underline-offset:3px; }
-.star{ color:var(--gold); }
+.star{ color:var(--gold); font-weight:400; font-size:.85em; }
 /* editors */
 .group{ border:1px solid var(--line); border-radius:12px; padding:16px; display:grid; gap:14px; background:rgba(10,14,34,.45); }
 .group legend{ padding:0 8px; font:500 13px 'JetBrains Mono', monospace; letter-spacing:.08em; text-transform:uppercase; color:var(--amber); }
@@ -140,3 +140,7 @@ dialog::backdrop{ background:rgba(3,4,12,.7); }
   .actions.sticky .btn{ flex:none; padding:8px 12px; font-size:14px; }
 }
 @media (prefers-reduced-motion: reduce){ .toast{ transition:none; } }
+
+/* line icons (src/ui/icons.js) */
+.ico{ width:1.15em; height:1.15em; flex:none; vertical-align:-0.2em; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; overflow:visible; }
+.nav .ico{ margin-left:.3em; }

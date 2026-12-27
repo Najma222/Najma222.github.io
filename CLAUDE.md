@@ -51,8 +51,11 @@ LinkedIn: https://www.linkedin.com/in/najma-lanka-77aa042b9
    able to reach projects + contact in under 10 seconds.
 5. prefers-reduced-motion: no camera shake, fewer particles, no auto-travel
    animation (jump instantly).
-6. AUDIO muted by default. Never autoplay. One mute toggle, remembered in memory
-   only for the session.
+6. AUDIO ON by default (owner, 2026-12-27; was muted). Browsers allow audio only
+   after a first gesture: chimes.boot() tries at load, the first tap / click / key
+   anywhere starts it (the switch then reads "Tap for sound" until it runs). One
+   mute toggle (opening bar, title screen, HUD), remembered in memory only for the
+   session.
 7. Dispose geometries/materials/textures you remove. No per-frame allocations in
    the animation loop (reuse Vector3 etc.).
 8. Never commit secrets, .env files or API keys.
@@ -64,8 +67,8 @@ LinkedIn: https://www.linkedin.com/in/najma-lanka-77aa042b9
 
 ## Visual language
 FINAL DIRECTION (2026-12-03, the default): the Blender garden_v5 look, the far
-camera (Version B) and the scroll-driven boat journey. Fallbacks (src/core/look.js):
-?look=classic (original look), ?comp=near, ?boat=0; ?reflect=1 = planar reflection.
+camera (Version B) and the scroll-driven boat journey. The only look (the old
+?look=classic / ?comp=near / ?boat=0 / ?reflect=1 switches were removed 2026-12-27).
 Palette: sky (linear, as in Blender) zenith (0.007, 0.010, 0.042), mid (0.026, 0.036,
 0.11), glow (0.075, 0.072, 0.20), thin horizon violet (0.16, 0.12, 0.30); water near-black
 navy (on screen ~ rgb(4, 10, 26) near the viewer); ridges from the Blender ridge
@@ -164,8 +167,8 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   water shader itself (water.js lakeWake / wakeLake / wakeLight, no extra surface),
   the lake lifts out of the gloom and stays faintly awake; the light reaches the
   garden (lighting.flare toward the impact + lighting.wake hemisphere bounce,
-  atmosphere.glow on the mist, lotus glow). ?impact=x,0,z / ?mfrom=x,y,z tune it;
-  ?meteor=0 = the old quieter four-ray signal above NAJMA instead. The meteor wakes the garden: NAJMA draws itself,
+  atmosphere.glow on the mist, lotus glow). ?impact=x,0,z / ?mfrom=x,y,z tune it.
+  The meteor wakes the garden: NAJMA draws itself,
   lanterns kindle in a path around the pond, the moon column brightens
   (skyUniforms.uMoonReflect), the pavilion's shoji warms (garden.setGlow), fireflies,
   petal gusts, the boat glides in; the camera rises into the hero framing. The
@@ -173,28 +176,22 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   Tap / Enter / Space x3, again (or Escape / Skip) ends it; reduced motion = end state.
   Returning visitors (localStorage sg-intro-seen) get it hurried from the start
   (~3 s, one tap ends it); Replay (HUD) asks for the full one (sessionStorage
-  sg-replay); an explicit ?intro= always plays in full.
-  ?intro=starfall = the meteor-impact version below, ?intro=lotus, ?intro=classic.
-- Meteor opening (?intro=starfall): "Starfall Awakening" (ui/starfall.js, ~5-6 s): silence over the
-  dark garden; a meteor (core, trail, shed fragments; world/starfallFx.js) crosses from
-  the upper left, the camera follows it down; impact in the far lake (flash, light
-  column, splash, rings, glowing fragments, a small camera kick, impact sound); the
-  garden wakes in sequence from the impact outward (petal gust, lanterns by distance,
-  NAJMA + reflection, fireflies, exposure reveal, the boat); the camera pulls back to
-  the hero framing; title STARFALL LANTERN GARDEN + Enter the Garden / Explore the
-  Website / roam. First tap / Enter / Space speeds it up, a second one (or Escape /
-  Skip intro) ends it; Replay in the HUD; reduced motion = settled at once.
-  ?intro=lotus = the earlier lotus opening below, ?intro=classic = the classic one.
-- Lotus opening (?intro=lotus): "The Awakening of Starfall" (ui/awakening.js): a closed hero
-  lotus (world/heroLotus.js) at the spawn; touch / Enter / auto after 4.5 s opens it,
-  petals detach, the star rises, a meteor (world/starfallFx.js) crosses the sky and
-  splashes into the far lake, NAJMA + reflections appear, lanterns greet, the boat
-  glides in, title + Enter the Garden / Explore the Website / roam (~7 s; Skip intro,
-  Escape; Replay button in the HUD; reduced motion = settled at once).
+  sg-replay); an explicit ?intro= always plays in full. The earlier openings
+  (starfall / lotus / classic, ?intro=...) and the ?meteor=0 signal were removed
+  2026-12-27 (they remain in Git history); this is the only opening.
+- Hero lotus (world/heroLotus.js): the large bloom at the spawn, glowing as the
+  garden wakes.
   Mist: world/atmosphere.js (pond layers, curved banks, puffs at trees / pavilion),
   thinned near the camera; ridges have faint snow caps and five drifting haze bands.
-  Sound (audio/chimes.js, Web Audio, muted, created on first toggle): crickets,
-  breeze, water, frog, pad + bloom / meteor / impact / NAJMA / arrive / chimes.
+  Sound (audio/chimes.js, Web Audio, synthesised, ON by default, starts on the first
+  gesture): ambience = crickets, breeze, water laps (livelier while the star / boat
+  moves), frog, pad. Actions: the falling star's live voice (starVoice: an airy rush
+  + faint singing tone that grows, falls in pitch and pans with the star on screen)
+  + twinkles; splash() its gentle landing (plop, soft splash, droplets, a shimmer, a
+  swell of the shore's water); kindle() lanterns lighting (with chime() notes);
+  gust() the breeze swelling with every petal gust; twinkle() each spark reaching
+  NAJMA; najma(); boatGlide() oars, board() / board(true) stepping in / out, arrive()
+  a stop; uiOpen() cards, uiTap() buttons and links; arpeggio() the finale.
   /website/ (website/index.html, src/website/; redesigned 2026-12-26 "ink and
   starlight"): the editorial portfolio, no WebGL and no moon. Ink page (#07070f),
   hairlines instead of boxes, Space Grotesk display type, lantern gold as the one
@@ -208,10 +205,7 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   links, deep link #project-<id>; full screen on phones). Quiet reveal on scroll (off
   for reduced motion), no parallax. All text from content.json with neutral
   defaults.
-- Classic opening: intro.js dollies the camera from high and behind into the hero
-  framing while NAJMA draws, lanterns greet, the boat glides in (openingShow.js).
-  Portrait phones start under the hero cherry's limbs (held 1 s) and glide back
-  to the pond. Timelines advance by real frame time capped at 0.25 s (slow phones
+- Timelines advance by real frame time capped at 0.25 s (slow phones
   stay on schedule; a warm-up stall pauses rather than skips); low tier runs 1.3x.
 - Boat keys: Arrow Up / PageDown / Space next, Arrow Down / PageUp back, Escape
   leave; WASD / Arrow Left / Right leave and roam.
@@ -236,9 +230,8 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
 - Water: near-black navy, mirror-like. Dark ridge silhouettes interrupt its horizon
   reflection (the shader uses the same ridge profile as the meshes). Moon and lantern
   reflections are narrow, broken vertical streaks; ripples are gentle and elongated.
-  No large white pools under the star, no cyan patches.
-  Planar reflection (world/reflection.js) is an EXPERIMENT behind ?reflect=1 (high
-  0.5x, medium 0.33x, never on low). Not the default until tested on real devices.
+  No large white pools under the star, no cyan patches. (The planar-reflection
+  experiment was removed 2026-12-27; it is in Git history.)
 - Atmosphere: five overlapping ridge layers (world/ridges.js): tall, pale, soft far
   ranges; low, dark, sharper near ones with pine / broadleaf treelines on selected
   stretches and a faint moonlit crest rim; three haze bands between layers (the last
@@ -250,9 +243,9 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   plus a moon-viewing platform (tsukimidai) across the front: floorboards, edge beams,
   posts into the water, a railing on the front and west sides, the east side open with
   two steps toward the bridge. The platform is a movement blocker (pond.js PLATFORM).
-  Original pavilion (pavilion.glb; source
-  assets/prototypes/sg_pavilion_final.blend, scripts/sg_buildings.py "moonpavilion"):
-  the azumaya's open frame and concave roof + the tea house's warm shoji (back and
+  The approved pavilion inside it (source assets/prototypes/sg_pavilion_final.blend,
+  scripts/sg_buildings.py "moonpavilion"; its old standalone pavilion.glb export was
+  removed as unused 2026-12-27): the azumaya's open frame and concave roof + the tea house's warm shoji (back and
   half the right side), timber floor, veranda over the pond. The Deepfake lantern
   hangs from its front-eave hook (KIT_HOOKS.eave in lanternSupports.js must match).
 - Bridge: a gently arched dark-wood bridge (garden.js gardenPaths) over the island <->
@@ -277,7 +270,6 @@ src/
   main.js              entry, boot, quality tier, fallback decision
   core/renderer.js     renderer, composer, resize, quality settings
   core/loop.js         single rAF loop, delta time, update registry
-  core/look.js         ?look=blender (+ &comp=far) visual experiment switch
   world/sky.js         star dome + constellation stars (+ their reflections)
   world/ridges.js      five distant ridge layers, treelines, haze bands (Blender look)
   world/pond.js        garden layout: pond outline, island, blockers, anchors, slots
@@ -288,9 +280,9 @@ src/
   world/lotus.js       lotus from the Blender lotus kit (one merged mesh)
   world/garden.js      supports, zigzag bridge, pavilion, stone lanterns (Blender kit)
   world/gardenLife.js  cherry trees, drifting petals, mist
-  ui/openingShow.js    the ~5 s opening (fireflies, lanterns greet, NAJMA, boat)
-  world/reflection.js  planar water reflection (experiment, ?reflect=1)
-  world/layers.js      render layers (REFLECT_LAYER)
+  ui/gardenIntro.js    the opening (sakura shot, falling star, the garden wakes)
+  world/starfallFx.js  the falling star, its sparks and gentle splash
+  ui/icons.js          inline SVG line icons (no emoji / text symbols in the UI)
   world/shrine.js      About zone (lotus dais now; island pavilion later)
   world/pier.js        Wishing Pier (Contact zone)
   player/star.js       orb, light, trail, movement (keys + pointer)
@@ -311,7 +303,9 @@ src/
                        idle time. Recovery line (list) after 8 s; drawn regardless at 12 s.
                        No debug HUD. ?perf=1 logs boot timings.
   world/boatRoute.js   the route + stops (checked against obstacles)
-  admin/index.html + src/admin/  private /admin/ dashboard (talks to /api/)
+  admin/index.html + src/admin/  private /admin/ dashboard (talks to /api/); built
+                       only by `npm run build:cms` (the CMS server, railway.json), never
+                       into the public GitHub Pages build (`npm run build`)
   server/              CMS: index.js (HTTP + static dist), api.js, auth.js, validate.js,
                        portfolio.js, uploads.js, migrate.js + migrations/, seed.sql,
                        create-admin.js; README.md (local setup). docs/RAILWAY.md, railway.json

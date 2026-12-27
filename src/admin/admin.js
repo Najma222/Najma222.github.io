@@ -10,6 +10,7 @@
 // (scripts/snapshot-projects.mjs), so published changes go live with the next deploy:
 // "Publish to live site" (asks GitHub to rebuild), a manual workflow run, or the daily run.
 import './admin.css';
+import { icon } from '../ui/icons.js';
 
 const API = new globalThis.URL('../api/', location.href).href; // the CMS server serving this page
 const root = document.getElementById('admin');
@@ -133,7 +134,7 @@ function notConfigured() {
     h('p', {}, 'This copy of the site has no CMS server behind it, so nobody can sign in and nothing can be changed here.'),
     h('p', {}, 'The admin runs on your CMS server (the Node + MySQL service, e.g. on Railway): open /admin/ at that address.'),
     h('p', { class: 'muted' }, 'Setup steps: docs/RAILWAY.md. The public portfolio keeps working from its bundled content in the meantime.'),
-    h('a', { class: 'btn', href: SITE }, '← Back to the garden')));
+    h('a', { class: 'btn', href: SITE }, 'Back to the garden')));
 }
 
 start();
@@ -236,7 +237,7 @@ function start() {
       h('label', { for: 'password' }, 'Password'), pw,
       err, btn,
       h('p', { class: 'muted small' }, 'Private area. There is no sign-up.'),
-      h('a', { class: 'link', href: SITE }, '← Back to the garden'));
+      h('a', { class: 'link', href: SITE }, 'Back to the garden'));
     root.replaceChildren(form);
     email.focus();
   }
@@ -276,13 +277,13 @@ function start() {
   }
   function shell(main, active) {
     const nav = h('nav', { class: 'side', 'aria-label': 'Admin' },
-      h('p', { class: 'brand' }, '✦ Portfolio admin'),
+      h('p', { class: 'brand' }, 'Portfolio admin'),
       ...NAV.map(([v, label]) => h('button', { class: `nav ${active === v ? 'on' : ''}`, type: 'button', 'aria-current': active === v ? 'page' : null, onclick: () => go(v) }, label)),
       h('hr'),
       h('button', { class: 'nav', type: 'button', onclick: () => previewSite() }, 'Preview website (drafts)'),
       h('button', { class: 'nav', type: 'button', onclick: () => publishLive() }, 'Publish to live site'),
-      h('a', { class: 'nav', href: WEBSITE, target: '_blank', rel: 'noopener' }, 'View website ↗'),
-      h('a', { class: 'nav', href: SITE, target: '_blank', rel: 'noopener' }, 'View 3D garden ↗'),
+      h('a', { class: 'nav', href: WEBSITE, target: '_blank', rel: 'noopener' }, 'View website', icon('external')),
+      h('a', { class: 'nav', href: SITE, target: '_blank', rel: 'noopener' }, 'View 3D garden', icon('external')),
       h('button', { class: `nav ${active === 'account' ? 'on' : ''}`, type: 'button', onclick: () => go('account') }, 'Account'),
       h('button', { class: 'nav', type: 'button', onclick: async () => {
         if (dirty && !(await confirmDialog('Log out without saving?', 'You have unsaved changes.', 'Log out'))) return;
@@ -337,7 +338,7 @@ function start() {
             : h('p', { class: 'muted' }, 'Nothing yet.')),
         h('section', { class: 'panel wide' }, h('h2', {}, `Needs completion (${todo.length})`),
           todo.length ? h('ul', { class: 'plain' }, todo.slice(0, 14).map(([t, f]) => h('li', {}, h('button', { class: 'linkbtn', type: 'button', onclick: f }, t))))
-            : h('p', { class: 'muted' }, 'All complete. ✦')))), 'dashboard');
+            : h('p', { class: 'muted' }, 'All complete.')))), 'dashboard');
   }
 
   // ---------- projects ----------
@@ -346,12 +347,12 @@ function start() {
     const rows = ps.map((p, i) => h('li', { class: 'row' },
       p.image_url ? h('img', { class: 'thumb', src: p.image_url, alt: '' }) : h('span', { class: `thumb dot-${p.color}`, 'aria-hidden': 'true' }),
       h('div', { class: 'row-text' },
-        h('strong', {}, p.title, p.featured ? h('span', { class: 'star', title: 'Featured', 'aria-label': 'featured' }, ' ★') : null),
+        h('strong', {}, p.title, p.featured ? h('span', { class: 'star' }, ' · Featured') : null),
         h('span', { class: 'muted small' }, [p.category, p.tier, p.status, p.gallery?.length ? `${p.gallery.length} gallery images` : null].filter(Boolean).join(' · '))),
       h('span', { class: `badge ${p.published ? 'pub' : 'draft'}` }, p.published ? 'Published' : 'Draft'),
       h('div', { class: 'row-actions' },
-        h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} up`, disabled: i === 0, onclick: () => moveRow('projects', ps, i, -1).then(() => go('projects')) }, '↑'),
-        h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} down`, disabled: i === ps.length - 1, onclick: () => moveRow('projects', ps, i, 1).then(() => go('projects')) }, '↓'),
+        h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} up`, disabled: i === 0, onclick: () => moveRow('projects', ps, i, -1).then(() => go('projects')) }, icon('chevronUp')),
+        h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${p.title} down`, disabled: i === ps.length - 1, onclick: () => moveRow('projects', ps, i, 1).then(() => go('projects')) }, icon('chevronDown')),
         h('button', { class: 'btn small', type: 'button', onclick: () => togglePublish(p) }, p.published ? 'Unpublish' : 'Publish'),
         h('button', { class: 'btn small', type: 'button', onclick: () => go('edit', p) }, 'Edit'),
         h('button', { class: 'btn small danger', type: 'button', onclick: () => deleteProject(p) }, 'Delete'))));
@@ -415,8 +416,8 @@ function start() {
           box.append(h('div', { class: 'field' }, h('label', { for: id }, f.label), input, f.hint ? h('p', { class: 'muted small' }, f.hint) : null));
         }
         box.append(h('div', { class: 'row-actions' },
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${itemName} ${i + 1} up`, disabled: i === 0, onclick: () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; onChange(); render(); } }, '↑'),
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${itemName} ${i + 1} down`, disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; onChange(); render(); } }, '↓'),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${itemName} ${i + 1} up`, disabled: i === 0, onclick: () => { [items[i - 1], items[i]] = [items[i], items[i - 1]]; onChange(); render(); } }, icon('chevronUp')),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${itemName} ${i + 1} down`, disabled: i === items.length - 1, onclick: () => { [items[i + 1], items[i]] = [items[i], items[i + 1]]; onChange(); render(); } }, icon('chevronDown')),
           h('button', { class: 'btn small danger', type: 'button', onclick: () => { items.splice(i, 1); onChange(); render(); } }, 'Remove')));
         return box;
       }), h('button', { class: 'btn small', type: 'button', onclick: () => { items.push({}); onChange(); render(); } }, addLabel));
@@ -452,7 +453,7 @@ function start() {
     const techList = h('ul', { class: 'chips editable', 'aria-label': 'Technologies' });
     const techIn = h('input', { type: 'text', id: 'f-tech', placeholder: 'Type a technology and press Enter', maxlength: 40 });
     const renderTech = () => techList.replaceChildren(...tech.map((t, i) => h('li', {}, t,
-      h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${t}`, onclick: () => { tech.splice(i, 1); renderTech(); touch(); } }, '×'))));
+      h('button', { type: 'button', class: 'chip-x', 'aria-label': `Remove ${t}`, onclick: () => { tech.splice(i, 1); renderTech(); touch(); } }, icon('close')))));
     const addTech = () => {
       for (const t of techIn.value.split(',').map((x) => x.trim()).filter(Boolean)) if (!tech.includes(t) && tech.length < 16) tech.push(t);
       techIn.value = ''; renderTech(); touch();
@@ -466,9 +467,9 @@ function start() {
     const renderGallery = () => galList.replaceChildren(...gallery.map((url, i) => h('li', {},
       h('img', { src: url, alt: `Gallery image ${i + 1}` }),
       h('div', { class: 'row-actions' },
-        h('button', { class: 'icon', type: 'button', 'aria-label': `Move image ${i + 1} earlier`, disabled: i === 0, onclick: () => { [gallery[i - 1], gallery[i]] = [gallery[i], gallery[i - 1]]; renderGallery(); touch(); } }, '←'),
-        h('button', { class: 'icon', type: 'button', 'aria-label': `Move image ${i + 1} later`, disabled: i === gallery.length - 1, onclick: () => { [gallery[i + 1], gallery[i]] = [gallery[i], gallery[i + 1]]; renderGallery(); touch(); } }, '→'),
-        h('button', { class: 'icon danger', type: 'button', 'aria-label': `Remove image ${i + 1}`, onclick: () => { gallery.splice(i, 1); renderGallery(); touch(); } }, '×')))));
+        h('button', { class: 'icon', type: 'button', 'aria-label': `Move image ${i + 1} earlier`, disabled: i === 0, onclick: () => { [gallery[i - 1], gallery[i]] = [gallery[i], gallery[i - 1]]; renderGallery(); touch(); } }, icon('left')),
+        h('button', { class: 'icon', type: 'button', 'aria-label': `Move image ${i + 1} later`, disabled: i === gallery.length - 1, onclick: () => { [gallery[i + 1], gallery[i]] = [gallery[i], gallery[i + 1]]; renderGallery(); touch(); } }, icon('right')),
+        h('button', { class: 'icon danger', type: 'button', 'aria-label': `Remove image ${i + 1}`, onclick: () => { gallery.splice(i, 1); renderGallery(); touch(); } }, icon('close'))))));
     renderGallery();
 
     const preview = h('div', { class: 'preview' });
@@ -744,8 +745,8 @@ function start() {
         h('span', { class: 'check-inline' }, feat, h('label', { for: feat.id }, 'Featured')),
         h('span', { class: 'check-inline' }, pub, h('label', { for: pub.id }, 'Shown')),
         h('div', { class: 'row-actions' },
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} up`, disabled: i === 0, onclick: () => moveRow('skills', S.skills, i, -1).then(() => go('skills')) }, '↑'),
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} down`, disabled: i === S.skills.length - 1, onclick: () => moveRow('skills', S.skills, i, 1).then(() => go('skills')) }, '↓'),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} up`, disabled: i === 0, onclick: () => moveRow('skills', S.skills, i, -1).then(() => go('skills')) }, icon('chevronUp')),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.name} down`, disabled: i === S.skills.length - 1, onclick: () => moveRow('skills', S.skills, i, 1).then(() => go('skills')) }, icon('chevronDown')),
           save,
           h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
             if (!(await confirmDialog(`Delete “${s.name}”?`, 'The skill is removed from the website after the next deploy.'))) return;
@@ -793,8 +794,8 @@ function start() {
       return h('li', { class: 'row social-row' }, label, url,
         h('span', { class: 'check-inline' }, pub, h('label', { for: pub.id }, 'Shown')),
         h('div', { class: 'row-actions' },
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} up`, disabled: i === 0, onclick: () => moveRow('social_links', S.socials, i, -1).then(() => go('socials')) }, '↑'),
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} down`, disabled: i === S.socials.length - 1, onclick: () => moveRow('social_links', S.socials, i, 1).then(() => go('socials')) }, '↓'),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} up`, disabled: i === 0, onclick: () => moveRow('social_links', S.socials, i, -1).then(() => go('socials')) }, icon('chevronUp')),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${s.label} down`, disabled: i === S.socials.length - 1, onclick: () => moveRow('social_links', S.socials, i, 1).then(() => go('socials')) }, icon('chevronDown')),
           save,
           h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
             if (!(await confirmDialog(`Delete “${s.label}”?`, 'The link is removed from the website and the garden after the next deploy.'))) return;
@@ -856,8 +857,8 @@ function start() {
         h('div', { class: 'grid2' }, ...fields.slice(0, 3)), fields[3],
         h('div', { class: 'row-actions' },
           h('span', { class: 'check-inline' }, pub, h('label', { for: pub.id }, 'Shown on the website')),
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} up`, disabled: i === 0, onclick: () => moveRow(table, list, i, -1).then(() => go('journey')) }, '↑'),
-          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} down`, disabled: i === list.length - 1, onclick: () => moveRow(table, list, i, 1).then(() => go('journey')) }, '↓'),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} up`, disabled: i === 0, onclick: () => moveRow(table, list, i, -1).then(() => go('journey')) }, icon('chevronUp')),
+          h('button', { class: 'icon', type: 'button', 'aria-label': `Move ${x[spec.item]} down`, disabled: i === list.length - 1, onclick: () => moveRow(table, list, i, 1).then(() => go('journey')) }, icon('chevronDown')),
           save,
           h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
             if (!(await confirmDialog(`Delete “${x[spec.item]}”?`, 'It is removed from the website after the next deploy.'))) return;
@@ -947,7 +948,7 @@ function start() {
     } catch (e) {
       if (e.status === 401) return;
       toast(e.status === 501
-        ? 'Automatic publishing is not set up on the server. Run the “Deploy to GitHub Pages” workflow on GitHub (Actions → Run workflow), or wait for the daily run. See docs/RAILWAY.md.'
+        ? 'Automatic publishing is not set up on the server. Run the “Deploy to GitHub Pages” workflow on GitHub (Actions, then Run workflow), or wait for the daily run. See docs/RAILWAY.md.'
         : `Could not start the rebuild: ${e.message}`, 'error');
     }
   }

@@ -9,7 +9,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { pixelRatioFor, onScaleChange } from './quality.js';
-import { LOOK_BLENDER } from './look.js';
 // ?perf=1: per-object shader compile times of the sequential warm-up (Firefox has no
 // parallel compile), readable as window.__compileLog.
 const COMPILE_LOG = typeof location !== 'undefined' && /[?&]perf=1/.test(location.search) ? (window.__compileLog = []) : null;
@@ -17,19 +16,18 @@ const COMPILE_LOG = typeof location !== 'undefined' && /[?&]perf=1/.test(locatio
 // Bloom only catches HDR values well above the scene (the star core and halo,
 // its glint, the shore glow line, later ignited lanterns). The twilight sky
 // and lake sit below the threshold so they are never washed out.
-const BLOOM = { strength: 0.55, radius: 0.4, threshold: 1.05 };
-// ?look=blender: AgX like Blender's render; bloom only a soft halo on lit paper,
+// AgX like Blender's render; bloom only a soft halo on lit paper,
 // the moon and the star (Blender's own glow comes from AgX's highlight roll-off
 // and real light on nearby surfaces, not from bloom).
-const BLOOM_BLENDER = { strength: 0.42, radius: 0.55, threshold: 1.0 };
+const BLOOM = { strength: 0.42, radius: 0.55, threshold: 1.0 };
 
 // Owns the WebGL renderer, scene and camera, and keeps them sized to the container.
 // On tiers with bloom, frames go RenderPass -> UnrealBloomPass -> OutputPass
 // (OutputPass applies tone mapping + sRGB); otherwise straight to the screen.
 export function createRenderer(container, settings, { antialias = true } = {}) {
   const renderer = new WebGLRenderer({ antialias, powerPreference: 'high-performance' });
-  renderer.toneMapping = LOOK_BLENDER ? AgXToneMapping : ACESFilmicToneMapping;
-  renderer.toneMappingExposure = LOOK_BLENDER ? 1.0 : 1.4; // main.js sets it from the Brightness step (>= 1.2)
+  renderer.toneMapping = AgXToneMapping;
+  renderer.toneMappingExposure = 1.0; // main.js sets it from the Brightness step (>= 1.2)
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.domElement.setAttribute('role', 'img');
   renderer.domElement.setAttribute('aria-label', 'A moonlit twilight sky above a calm blue lake ringed by reeds and stones');
@@ -71,7 +69,7 @@ export function createRenderer(container, settings, { antialias = true } = {}) {
     const target = new WebGLRenderTarget(w * pr, h * pr, { type: HalfFloatType });
     composer = new EffectComposer(renderer, target);
     composer.addPass(new RenderPass(scene, camera));
-    const B = LOOK_BLENDER ? BLOOM_BLENDER : BLOOM;
+    const B = BLOOM;
     bloom = new UnrealBloomPass(new Vector2(w, h), B.strength, B.radius, B.threshold);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
@@ -156,7 +154,7 @@ export function createRenderer(container, settings, { antialias = true } = {}) {
     applyQuality(next) { current = next; resize(); buildComposer(); },
     // Compile every material's shader now (during the intro) instead of the first
     // time each object comes into view, which froze the page for a moment each
-    // time (worst with ?reflect=1). With bloom the scene renders into the
+    // time. With bloom the scene renders into the
     // composer's target, so compile against it to build the variants it uses.
     //
     // With KHR_parallel_shader_compile (Chrome) compileAsync runs off the main

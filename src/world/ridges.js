@@ -1,5 +1,5 @@
 // Distant landscape: five overlapping mountain / hill layers, haze between them
-// and a low mist band (?look=blender only).
+// and a low mist band.
 // Far layers are tall, pale and soft (lavender haze); near layers are low, dark,
 // sharper, and carry treelines (pines and rounded broadleaf crowns) along selected
 // stretches of their crest, with a faint moonlit rim on the crest itself.
@@ -7,12 +7,11 @@
 // haze lying in the valleys between the ranges.
 // The SAME profile function drives the water shader (RIDGE_GLSL): low reflected
 // rays see the dark hills (and their trees) instead of the bright horizon.
-// 8 draw calls, ~6k triangles; on the reflection layer for ?reflect=1.
+// 8 draw calls, ~6k triangles.
 import {
   BufferAttribute, BufferGeometry, DoubleSide, Mesh, ShaderMaterial,
 } from 'three';
 import { POND_CENTRE } from './pond.js';
-import { REFLECT_LAYER } from './layers.js';
 
 // Arc around the pond centre, azimuth 0 = -z (toward the moon).
 const ARC = 1.5; // +-radians covered
@@ -238,7 +237,6 @@ export function createRidges(scene) {
   order.sort((p, q) => q.R - p.R).forEach((o, i) => {
     const m = o.make();
     m.renderOrder = -9 + i * 0.1;
-    m.layers.enable(REFLECT_LAYER);
     meshes.push(m);
   });
   scene.add(...meshes);

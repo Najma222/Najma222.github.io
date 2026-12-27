@@ -47,7 +47,7 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
   const inner = el('div', 'list-inner');
 
   if (onBack) {
-    const back = el('button', 'btn back', '← Back to the garden');
+    const back = el('button', 'btn back', 'Back to the garden');
     back.type = 'button';
     back.addEventListener('click', onBack);
     inner.append(back);
@@ -55,7 +55,7 @@ export function showListView(root, data, { onBack = null, notice = '' } = {}) {
   if (notice) {
     inner.append(el('p', 'notice', notice));
     // The clear route when the 3D garden can't run: the full website.
-    const site = el('a', 'btn site-link', 'Open the full portfolio website →');
+    const site = el('a', 'btn site-link', 'Open the full portfolio website');
     site.href = `${import.meta.env.BASE_URL}website/`;
     inner.append(site);
   }

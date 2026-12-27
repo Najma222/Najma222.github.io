@@ -3,6 +3,7 @@
 // Esc, the Close button, or tapping outside dismisses; Tab stays inside while
 // open; focus returns where the caller says.
 import { el, link } from './dom.js';
+import { icon } from './icons.js';
 
 export const STATUS_LABEL = {
   live: 'Live',
@@ -31,9 +32,7 @@ function openDialog({ id, className, labelText, build, onClose, returnFocus }) {
   const close = el('button', 'btn card-close');
   close.type = 'button';
   close.setAttribute('aria-label', `Close ${labelText}`);
-  const x = el('span', '', '✕');
-  x.setAttribute('aria-hidden', 'true');
-  close.append(x);
+  close.append(icon('close'));
 
   const head = el('div', 'card-head');
   head.append(close);

@@ -10,7 +10,6 @@ import {
   BufferAttribute, BufferGeometry, CircleGeometry, Color, DoubleSide, InstancedMesh, Matrix4, Mesh,
   MeshLambertMaterial, Object3D, Quaternion, Euler, Vector3, SphereGeometry,
 } from 'three';
-import { REFLECT_LAYER } from './layers.js';
 import { reducedMotion } from '../core/quality.js';
 
 export const HERO_LOTUS = { x: 0.7, z: 6.7 };
@@ -94,7 +93,6 @@ export function createHeroLotus(scene, { scale = 1 } = {}) {
   }
   const mesh = new InstancedMesh(petalGeo, petalMat, petals.length);
   mesh.frustumCulled = false; // petals fly away from the root
-  mesh.layers.enable(REFLECT_LAYER);
   root.add(mesh);
 
   // Seed pod + stamens (warm gold, they carry the heart light).

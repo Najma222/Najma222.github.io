@@ -13,26 +13,20 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { quality, reducedMotion } from '../core/quality.js';
-import { COMP_FAR, LOOK_BLENDER } from '../core/look.js';
 import { lanternLights, MAX_LANTERN_LIGHTS } from './water.js';
 import { mulberry32 } from './sky.js';
 import { lanternSlot, navDist, NAV_MARGIN } from './pond.js';
 import { hangLantern } from './lanternSupports.js';
 import { groundAt } from './shore.js';
-import { REFLECT_LAYER } from './layers.js';
 import { makeGlowTexture } from './glow.js';
 
 // Tier sets the size only; where a lantern floats comes from the garden's
 // composition slots (world/pond.js), filled in projects.json order.
-const TIER = COMP_FAR ? {
-  // ?look=blender&comp=far: smaller lanterns (the camera also sits further back).
+const TIER = {
+  // smaller lanterns: the camera sits a little back (followCam.js)
   flagship: { scale: 1.1 },
   supporting: { scale: 0.9 },
   experiment: { scale: 0.65 },
-} : {
-  flagship: { scale: 1.35 },
-  supporting: { scale: 1.0 },
-  experiment: { scale: 0.7 },
 };
 
 const PALETTE = {
@@ -41,13 +35,9 @@ const PALETTE = {
   violet: new Color(0xb79cf0),
 };
 const TEAL = new Color(0x3fe0cf);
-// Candlelight mixed (subtly) into a lit lantern's light on the water: gold stays
-// gold, cyan stays visibly cyan, violet visibly violet.
-const WARM = new Color(1.0, 0.72, 0.42);
-const WARM_MIX = 0.18;
 const GLOW_UNLIT = 1.9; // halo size while unlit (small: no aura in mid-air)
 
-// ?look=blender: every lantern is warm candlelit paper (as in Blender). Unlit = a
+// Every lantern is warm candlelit paper (as in Blender). Unlit = a
 // low ember that breathes slowly; lit (selected) = full candlelight, a warm halo
 // and real light on the nearby supports, water and lotus. Project colours stay
 // in the UI (card, HUD, Jump-to) and in the spark that becomes a NAJMA star.
@@ -254,11 +244,11 @@ function attachModel(l, source, paperTemplate) {
   // status colour (cyan / violet) the procedural lanterns used, so projects
   // keep their colour identity.
   const rim = {
-    uRim: { value: TEAL.clone() }, uRimI: { value: LOOK_BLENDER ? 0 : 0.8 },
-    uHint: { value: TEAL.clone() }, uUnlit: { value: LOOK_BLENDER ? 0 : 1 },
+    uRim: { value: TEAL.clone() }, uRimI: { value: 0 },
+    uHint: { value: TEAL.clone() }, uUnlit: { value: 0 },
     uLitTint: { value: l.litColor.clone() },
-    // Blender look: always the paper's own warm texture (no tint).
-    uLitMix: { value: LOOK_BLENDER || l.litColor.equals(PALETTE.gold) ? 0 : 1 },
+    // Always the paper's own warm texture (no tint).
+    uLitMix: { value: 0 },
   };
   paper.emissive.setRGB(1, 1, 1); // the emissive map carries the colour
   paper.emissiveIntensity = UNLIT_EMISSIVE;
@@ -281,7 +271,6 @@ function attachModel(l, source, paperTemplate) {
   obj.scale.set(MODEL_SCALE * MODEL_WIDEN, MODEL_SCALE, MODEL_SCALE * MODEL_WIDEN);
   obj.position.y = MODEL_LIFT;
   for (const p of l.parts) p.visible = false;
-  obj.traverse((o) => o.layers.enable(REFLECT_LAYER));
   l.root.add(obj);
   l.model = { obj, paper, rim };
 }
@@ -291,11 +280,7 @@ function syncModel(l) {
   const m = l.model;
   // Unlit keeps the procedural floor (>= 0.35); lit is scaled for the gold texture.
   m.paper.emissiveIntensity = l.lit ? u.uEmissiveI.value * MODEL_LIT_GAIN : u.uEmissiveI.value;
-  if (LOOK_BLENDER) return; // warm paper texture always; no teal hint or rim
-  const t = l.lit ? l.litT : 0;
-  m.rim.uUnlit.value = 1 - t * t * (3 - 2 * t); // same ease as the ignition blend
-  m.rim.uRimI.value = u.uRimI.value;
-  m.rim.uRim.value.copy(u.uRim.value);
+  // warm paper texture always; no teal hint or rim
 }
 
 export function createLanterns(scene, projects, { settings }) {
@@ -316,9 +301,9 @@ export function createLanterns(scene, projects, { settings }) {
     const L = layout[i];
     const status = STATUS_LOOK[project.status] || STATUS_LOOK['repo-only'];
     const litColor = (PALETTE[status.color || project.color] || PALETTE.gold).clone();
-    // The physical light: warm candle in the Blender look, else the project colour.
-    const glowColor = LOOK_BLENDER ? CANDLE.clone() : litColor.clone();
-    const unlitColor = LOOK_BLENDER ? EMBER : TEAL;
+    // The physical light: warm candle.
+    const glowColor = CANDLE.clone();
+    const unlitColor = EMBER;
 
     const mat = new ShaderMaterial({
       uniforms: {
@@ -328,7 +313,7 @@ export function createLanterns(scene, projects, { settings }) {
         uEmissive: { value: unlitColor.clone() },
         uEmissiveI: { value: UNLIT_EMISSIVE },
         uRim: { value: unlitColor.clone() },
-        uRimI: { value: LOOK_BLENDER ? 0.15 : 0.8 },
+        uRimI: { value: 0.15 },
       },
       vertexShader: BODY_VERT,
       fragmentShader: BODY_FRAG,
@@ -362,7 +347,7 @@ export function createLanterns(scene, projects, { settings }) {
 
     return {
       project, root, mat, glowMat, glow, litColor, glowColor, unlitColor, status,
-      litLevel: LOOK_BLENDER ? (B_STATUS[project.status] || B_STATUS['repo-only']) : status.intensity,
+      litLevel: (B_STATUS[project.status] || B_STATUS['repo-only']),
       parts: [body, top, bottom], // procedural meshes (hidden if a model replaces them)
       model: null,
       x: L.x, z: L.z, scale: L.scale, phase: L.phase, greetT: -1,
@@ -380,24 +365,22 @@ export function createLanterns(scene, projects, { settings }) {
     };
   });
 
-  // Blender look: warm point lights, reassigned each frame to the lanterns that
+  // Warm point lights, reassigned each frame to the lanterns that
   // matter (all of them on high; the nearest to the star on medium).
   const pointLights = [];
-  if (LOOK_BLENDER) {
-    const n = Math.min(lanterns.length, POINT_LIGHTS[settings.name] ?? 0);
-    for (let i = 0; i < n; i++) {
-      const pl = new PointLight(CANDLE, 0, PL_RANGE, 2);
-      pl.name = `lanternLight:${i}`;
-      pointLights.push(pl);
-      group.add(pl);
-    }
+  const n = Math.min(lanterns.length, POINT_LIGHTS[settings.name] ?? 0);
+  for (let i = 0; i < n; i++) {
+    const pl = new PointLight(CANDLE, 0, PL_RANGE, 2);
+    pl.name = `lanternLight:${i}`;
+    pointLights.push(pl);
+    group.add(pl);
   }
+
   const plOrder = lanterns.map((_, i) => i);
   const plDist = new Float32Array(lanterns.length);
   const byDist = (a, b) => plDist[a] - plDist[b];
 
   // On the reflection layer too (planar reflection, when it is switched on).
-  group.traverse((o) => o.layers.enable(REFLECT_LAYER));
 
   scene.add(group);
 
@@ -538,9 +521,8 @@ export function createLanterns(scene, projects, { settings }) {
     lanternLights.uLanternPos.value[l.slot].set(l.x, l.root.position.y, l.z, strength);
     lanternLights.uLanternCol.value[l.slot].copy(color);
   }
-  const lightCol = new Color();
 
-  // --- Blender look: ember / candle state of one lantern (no allocations) ---
+  // --- ember / candle state of one lantern (no allocations) ---
   function blenderLantern(l, u, dt, t, star) {
     if (!l.lit) {
       // A low ember that breathes slowly (about an 8 s cycle): alive, not lit.
@@ -663,38 +645,8 @@ export function createLanterns(scene, projects, { settings }) {
         const l = lanterns[i];
         // Hanging lanterns stay still (no bob, no spin).
         const u = l.mat.uniforms;
-        if (LOOK_BLENDER) {
-          blenderLantern(l, u, dt, t, star);
-        } else if (!l.lit) {
-          // Slow teal pulse: a hint, never invisible.
-          const pulse = 0.5 + 0.5 * Math.sin(t * 1.3 + l.phase);
-          u.uEmissiveI.value = UNLIT_EMISSIVE + 0.1 * pulse;
-          u.uRimI.value = 0.65 + 0.35 * pulse;
-          l.glowMat.opacity = 0.12 + 0.08 * pulse;
-          writeLight(l, 0.1 + 0.05 * pulse, TEAL); // faint: no cyan pools on the dark water
-
-          if (star.controlEnabled) {
-            const d = Math.hypot(star.position.x - l.x, star.position.z - l.z);
-            if (d < l.igniteRadius) ignite(l);
-          }
-        } else {
-          l.litT = Math.min(1, l.litT + dt / 0.7);
-          const e = l.litT * l.litT * (3 - 2 * l.litT);
-          let k = 1;
-          if (l.status.flicker) {
-            k = 0.78 + 0.12 * Math.sin(t * 7.3 + l.phase) + 0.1 * Math.sin(t * 13.1 + l.phase * 2);
-          }
-          // Brief over-bright flash at the moment of ignition.
-          const flash = (1 - e) * 1.5 * Math.min(1, l.litT * 6);
-          const I = UNLIT_EMISSIVE + (l.status.intensity * k - UNLIT_EMISSIVE) * e + flash;
-          u.uEmissiveI.value = I;
-          u.uRimI.value = 0.25;
-          u.uRim.value.copy(l.litColor);
-          l.glowMat.opacity = Math.min(1, 0.35 + 0.4 * e + flash * 0.3);
-          l.glow.scale.setScalar(GLOW_UNLIT + 2.5 * e + flash);
-          lightCol.copy(l.litColor).lerp(WARM, WARM_MIX);
-          writeLight(l, 0.4 + 1.4 * e * k * (l.status.intensity / 2.6), lightCol);
-        }
+        blenderLantern(l, u, dt, t, star);
+      
         if (l.model) syncModel(l);
       }
       if (pointLights.length) placePointLights(star);

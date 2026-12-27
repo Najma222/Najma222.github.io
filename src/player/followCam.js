@@ -6,16 +6,15 @@
 import { Vector3 } from 'three';
 import { framing } from '../core/framing.js';
 import { reducedMotion } from '../core/quality.js';
-import { COMP_FAR } from '../core/look.js';
 
 // Camera 6.5 behind / 2.4 above the star, aiming ~30 ahead with a slight
 // downward tilt (~2.5 deg): the pond and its lanterns fill most of the frame,
 // the moon and NAJMA stay in the upper part. main.js derives the start view
 // from the same numbers, so the intro hands over without a jump.
-// ?look=blender&comp=far (composition experiment): a little further back and
-// higher, with smaller lanterns (world/lanterns.js), nearer Blender's framing.
-export const BEHIND = COMP_FAR ? 8.4 : 6.5;
-export const ABOVE = COMP_FAR ? 2.55 : 2.4;
+// The far composition: a little back and up from the star, with smaller
+// lanterns (world/lanterns.js), as in Blender's framing.
+export const BEHIND = 8.4;
+export const ABOVE = 2.55;
 export const LOOK_AHEAD = 30;
 export const LOOK_UP = 0.8;
 const POS_RATE = 4.5;   // 1/s

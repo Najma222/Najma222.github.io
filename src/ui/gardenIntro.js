@@ -1,5 +1,5 @@
 // "The Garden Between Stars": the default opening, played in the real garden the
-// moment it is drawn (~10.8 s; ?meteor=0 ~7 s). The garden is the star of it; one rare celestial event,
+// moment it is drawn (~10.8 s). The garden is the star of it; one rare celestial event,
 // a meteor, wakes it, and every event answers the one before.
 //   ACT 1  0.0 s  THROUGH THE SAKURA: low on the east bank, under the hero cherry's
 //                 limbs (they frame the top of the view), the camera glides forward
@@ -16,7 +16,6 @@
 //                 lights the garden from below (lighting.wake: cherry undersides,
 //                 eaves, bridge) and the mist (atmosphere.glow). NAJMA is never its
 //                 destination; the constellation draws itself independently.
-//                 ?meteor=0 = the quieter celestial signal (to NAJMA) instead.
 //   ACT 3  7.2 s  THE GARDEN AWAKENS (after the lit lake breathes): NAJMA draws itself (and its reflection), the
 //                 lanterns kindle one by one in a path around the pond, the moon's
 //                 silver column brightens on the water, the pavilion's shoji warms,
@@ -31,17 +30,15 @@
 import { Vector3 } from 'three';
 import { reducedMotion, quality } from '../core/quality.js';
 import { framing } from '../core/framing.js';
-import { skyUniforms, mirrorAnchor } from '../world/sky.js';
+import { skyUniforms } from '../world/sky.js';
 import { lakeWake, wakeLake, rippleUniforms } from '../world/water.js';
 import { el } from './dom.js';
 
 const Q = new URLSearchParams(location.search);
-const METEOR = Q.get('meteor') !== '0';
 const vec = (v, d) => { const a = (v || '').split(',').map(Number); return a.length === 3 && a.every(Number.isFinite) ? new Vector3(...a) : d; };
 // THE FALLING STAR (owner's sketch, 2026-12-27: a red line drawn on the final garden
 // view, from high in the upper right above the east-bank cherry, straight down to a
-// red point on the near water). Like the classic opening's falling star in Git
-// (src/player/intro.js), which also came to the lake by the spawn. Measured from
+// red point on the near water). Measured from
 // that view (camera (0, 3.66, 17.2), fov 55): the point is open water left of the
 // foreground lotus and the star's resting place (pond.waterDist ~11.7 m); the line
 // passes in front of the pavilion (~23 m nearer) and beside the east-bank lantern.
@@ -62,15 +59,14 @@ const FLIGHT_PORTRAIT = FLIGHT;
 // far side (the sketch's red point). It is held on the splash, then the camera rises
 // over the water into the final view while the garden awakens.
 const T_GLIDE0 = 1.4;
-const T_FALL = METEOR ? 1.2 : 0.9, FALL = 5.0; // lands at ~6.2 s
+const T_FALL = 1.2, FALL = 5.0; // lands at ~6.2 s
 const T_HIT = T_FALL + FALL;
-const T_SIGNAL = 0.7, KINDLE = 0.6, TRAVEL = 1.25; // ?meteor=0: the signal to NAJMA
 // after the strike the lit lake breathes ~0.8 s before the garden answers
-const T_NAJMA = METEOR ? T_HIT + 1.0 : 2.85, T_LANTERNS = METEOR ? T_HIT + 1.1 : 3.1, LANTERN_GAP = 0.22;
-const T_MOON = METEOR ? T_HIT + 0.7 : 3.2, T_PAVILION = METEOR ? T_HIT + 0.8 : 3.6, T_BOAT = METEOR ? T_HIT + 1.6 : 3.7;
-const T_RISE = METEOR ? T_HIT + 1.3 : 4.0; // the splash watched from beneath the tree
-const T_REVEAL = METEOR ? T_HIT + 3.4 : 5.6, T_END = METEOR ? T_HIT + 4.6 : 7.0; // the rise into the final view
-const T_FIREFLY = METEOR ? T_HIT + 0.7 : 3.0, T_STAR = METEOR ? T_HIT + 1.8 : 4.2, T_LIFT = METEOR ? T_HIT - 0.3 : 2.3;
+const T_NAJMA = T_HIT + 1.0, T_LANTERNS = T_HIT + 1.1, LANTERN_GAP = 0.22;
+const T_MOON = T_HIT + 0.7, T_PAVILION = T_HIT + 0.8, T_BOAT = T_HIT + 1.6;
+const T_RISE = T_HIT + 1.3; // the splash watched from beneath the tree
+const T_REVEAL = T_HIT + 3.4, T_END = T_HIT + 4.6; // the rise into the final view
+const T_FIREFLY = T_HIT + 0.7, T_STAR = T_HIT + 1.8, T_LIFT = T_HIT - 0.3;
 const AWAKE = 0.55, GLOW_REST = 0.15; // what stays of the awakened lake afterwards
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 const easeSine = (x) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
@@ -87,8 +83,8 @@ function catmull(out, p0, p1, p2, p3, u) {
 }
 
 export function playGardenIntro({
-  root, loop, camera, star, look, lotus, signal, fx, lanterns, constellation, journey, fireflies,
-  garden, setReveal, gust, sfx, websiteHref, extra = [], pixelRatio = () => 1, isDrawing = () => true,
+  root, loop, camera, star, look, lotus, fx, lanterns, constellation, journey, fireflies,
+  garden, setReveal, gust, sfx, websiteHref, extra = [], isDrawing = () => true,
   flare = () => {}, lakeGlow = () => {}, hurried = false, onReveal, onDone,
 }) {
   const camEnd = camera.position.clone();
@@ -96,18 +92,9 @@ export function playGardenIntro({
   const yawX = Math.tan(framing(camera.aspect).yaw) * (camEnd.z - lookEnd.z);
   const portrait = camera.aspect < 0.85;
 
-  // ACT 1-4 camera path: under the hero cherry (east bank, its limbs overhead) ->
-  // forward over the near water -> rising and swinging back into the hero framing.
-  const P = portrait
-    ? [new Vector3(18.2, 2.0, -7.5), new Vector3(15.6, 2.6, -3.2), new Vector3(9, 4.6, 7), camEnd.clone()]
-    : [new Vector3(17.5, 1.8, -2.5), new Vector3(13.8, 2.5, 2.0), new Vector3(6.5, 4.2, 9.5), camEnd.clone()];
-  const before = new Vector3().subVectors(P[0], P[1]).add(P[0]);    // spline end tangents
-  const after = new Vector3().subVectors(P[3], P[2]).add(P[3]);
-  // The gaze: through the branches across the pond toward the pavilion and the sky
-  // where the signal appears, then onto the hero framing.
-  const L0 = new Vector3(15, 10, -42), L1 = new Vector3(2, 8, -38);
-  const camPos = new Vector3(), gaze = new Vector3(), tmp = new Vector3();
-  const pts = [before, P[0], P[1], P[2], P[3], after];
+  // The gaze toward the pond, the pavilion and the moon from under the cherry.
+  const L0 = new Vector3(15, 10, -42);
+  const camPos = new Vector3(), tmp = new Vector3();
 
   // THE DIRECTED CAMERA (falling star), watched from beneath the hero cherry.
   // the watch point: deep under the canopy (its limbs overhead as the camera turns
@@ -123,10 +110,11 @@ export function playGardenIntro({
   const LS0 = new Vector3(17.5, 11.5, -17); // up into the limbs reaching over the water
   const flightPts = portrait ? FLIGHT_PORTRAIT : FLIGHT;
   const aim = new Vector3();
+  const sndV = new Vector3(); // the star on screen, for the sound's pan
   // THE PAN WITH THE STAR: the camera turns to follow it, while the star itself drifts
   // gently across the frame (high right -> low left of centre), so the sky, the
   // blossom and the lake move past: following, never pinned to the centre.
-  const sStart = new Vector3(0, -0.04, 0); // NDC: from the centre of the gaze it drifts down-left // NDC: just below the centre (the blossom across the top), drifting down-left
+  const sStart = new Vector3(0, -0.04, 0); // NDC: just below the centre of the gaze (the blossom across the top), drifting down-left
   const sEnd = portrait ? new Vector3(-0.32, -0.42, 0) : new Vector3(-0.5, -0.45, 0); // a long stroke: the camera turns less, the blossom stays
   const ndc = new Vector3(), sDes = new Vector3(), axR = new Vector3(), axU = new Vector3(), axF = new Vector3();
   const sFound = new Vector3(); let found = false;
@@ -154,20 +142,11 @@ export function playGardenIntro({
   };
   resetGaze();
 
-  // The signal: from high on the left to just above NAJMA's centre (directions from
-  // the celestial shell's centre). NAJMA's centre = the mean of its key stars.
-  const centre = new Vector3();
-  for (let i = 0; i < constellation.total; i++) centre.add(constellation.targetFor(i, tmp));
-  centre.divideScalar(Math.max(1, constellation.total)).sub(mirrorAnchor.value).normalize();
-  const sigTo = centre.clone().add(new Vector3(METEOR ? 0.02 : 0.01, METEOR ? 0.05 : 0.06, 0)).normalize();
-  const sigFrom = centre.clone().add(METEOR ? new Vector3(-0.66, 0.22, 0.12) : new Vector3(-0.36, 0.08, 0.1)).normalize();
   const lightDir = new Vector3();
-  const strike = METEOR && fx; // the meteor falls into the lake
   const impactDir = new Vector3(IMPACT.x, 1.5, IMPACT.z).normalize();
   let fell = false, impactT = -1;
   // The awakened lake as it stays (skip, reduced motion, the end of the opening).
   function settleLake() {
-    if (!strike) return;
     wakeLake(IMPACT.x, IMPACT.z, 1);
     lakeWake.uWake.value.z = rippleUniforms.uClock.value - 60; // rings long settled
     lakeWake.uAwake.value = AWAKE;
@@ -188,9 +167,9 @@ export function playGardenIntro({
 
   const speed = quality.tier === 'low' ? 1.1 : 1;
   const land = star.position.clone();
-  let t = 0, done = false, revealed = false, signaled = false, drew = false, boat = false;
-  let greeted = 0, gust1 = false, gust2 = false, passSound = false, gustPass = false;
-  let rush = hurried ? (strike ? 4 : 2.6) : 1, timeScale = 1; // returning visitors: ~3 s
+  let t = 0, done = false, revealed = false, drew = false, boat = false;
+  let greeted = 0, gust1 = false, gust2 = false, gustPass = false;
+  let rush = hurried ? 4 : 1, timeScale = 1; // returning visitors: ~3 s
   let off = () => {};
 
   // --- overlay: only Sound / Website / Skip while it plays ---
@@ -217,6 +196,9 @@ export function playGardenIntro({
   function cleanupUi() {
     root.removeEventListener('pointerdown', onTap);
     removeEventListener('keydown', onKey, true);
+    // the sound switch stays on the title screen (sound is on by default: the
+    // visitor must be able to mute it before entering); the rest of the bar goes
+    for (const x of extra) if (x) { x.classList.add('aw-keep'); root.append(x); }
     bar.remove();
     root.classList.remove('awakening');
   }
@@ -245,8 +227,8 @@ export function playGardenIntro({
     if (done) return;
     done = true;
     off();
-    signal?.clear();
-    if (fx) { fx.clear(); fx.driven = false; }
+    sfx?.starVoice?.(-1); // a skip mid-fall silences the star at once
+    fx.clear(); fx.driven = false;
     flare(0);
     settleLake();
     star.position.copy(land);
@@ -271,18 +253,16 @@ export function playGardenIntro({
   journey?.hideBoat?.();
   fireflies.value = 0;
   skyUniforms.uMoonReflect.value = 0.25;
-  if (strike) {
-    // the lake waits in the dark: no wake yet, darker water, no glow
-    lakeWake.uWake.value.set(IMPACT.x, IMPACT.z, -1e4, 0);
-    lakeWake.uAwake.value = AWAKE;
-    lakeWake.uGloom.value = 1;
-    lakeGlow(0);
-    fx.driven = true;
-  }
+  // the lake waits in the dark: no wake yet, darker water, no glow
+  lakeWake.uWake.value.set(IMPACT.x, IMPACT.z, -1e4, 0);
+  lakeWake.uAwake.value = AWAKE;
+  lakeWake.uGloom.value = 1;
+  lakeGlow(0);
+  fx.driven = true;
   garden?.setGlow?.(0.12);
   setReveal(0.62);
-  camera.position.copy(P[0]);
-  look.copy(L0);
+  camera.position.copy(S0);
+  look.copy(LS0);
   camera.lookAt(look);
 
   let last = performance.now();
@@ -294,22 +274,25 @@ export function playGardenIntro({
     const dt = Math.min(0.25, (now - last) / 1000) * speed * timeScale * rush;
     last = now;
     t += dt;
-    if (strike) {
+    {
       fx.update(dt);
       if (!fell && t >= T_FALL) {
         fell = true;
         fx.flight(flightPts, FALL, null, { ring: false, walk: evenPan });
       }
-      if (fell && !passSound && fx.flightTime > 0.62) { passSound = true; sfx?.meteorPass?.(); }
       if (fell && !gustPass && fx.flightProgress > 0.6) { gustPass = true; gust?.(0.45); } // its wake stirs the blossom
       if (fx.flying) {
+        // its sound: a live rush that follows it across the speakers, and glints
+        const sp = Math.max(-1, Math.min(1, sndV.copy(fx.head).project(camera).x));
+        sfx?.starVoice?.(fx.flightTime, sp);
+        if (Math.random() < dt * 2.2) sfx?.twinkle?.(sp);
         // its light grows as it nears and sweeps the garden from where it is
         const near = fx.flightProgress;
         flare(0.12 + 0.6 * near * near, lightDir.copy(fx.head).normalize());
       } else if (impactT < 0 && fell && fx.sinceImpact >= 0) {
         impactT = t; // THE STRIKE: the lake wakes from this point
         wakeLake(IMPACT.x, IMPACT.z, 1);
-        sfx?.impact?.();
+        sfx?.splash?.(Math.max(-1, Math.min(1, sndV.copy(IMPACT).project(camera).x)));
         gust?.(0.5);
       }
       if (impactT >= 0) {
@@ -319,44 +302,22 @@ export function playGardenIntro({
         lakeWake.uGloom.value = 1 - smooth(a / 2.8); // the lake wakes slowly
         lotus.setGlow(0.12 + 0.35 * Math.exp(-a * 0.8));
       }
-    } else if (signal) {
-      signal.update(dt, pixelRatio());
-      if (METEOR) { const gl = signal.glow; flare(gl * 0.85, gl > 0 ? lightDir.copy(signal.head).normalize() : null); }
     }
 
     // ACT 1: petals across the lens
     if (!gust1 && t >= 0.25) { gust1 = true; gust?.(0.7); }
-    // ACT 2: the signal
-    if (!strike && signal && !signaled && t >= T_SIGNAL) {
-      signaled = true;
-      sfx?.signal?.();
-      signal.play(sigFrom, sigTo, { kindle: KINDLE, travel: TRAVEL, style: 'signal' });
-    }
     // ACT 3: the garden answers
     if (!drew && t >= T_NAJMA) { drew = true; constellation.preview(); sfx?.najma?.(); }
-    while (greeted < order.length && t >= T_LANTERNS + greeted * LANTERN_GAP) lanterns.greet(order[greeted++]);
+    while (greeted < order.length && t >= T_LANTERNS + greeted * LANTERN_GAP) { sfx?.kindle?.(greeted); lanterns.greet(order[greeted++]); }
     if (!gust2 && t >= T_LANTERNS + 0.2) { gust2 = true; gust?.(1); }
-    if (!boat && t >= T_BOAT) { boat = true; journey?.glideIn(); }
+    if (!boat && t >= T_BOAT) { boat = true; journey?.glideIn(); sfx?.boatGlide?.(); }
     skyUniforms.uMoonReflect.value = 0.25 + 0.75 * smooth((t - T_MOON) / 1.3);
     garden?.setGlow?.(0.12 + 0.88 * smooth((t - T_PAVILION) / 1.2));
     fireflies.value = smooth((t - T_FIREFLY) / 1.8);
     star.setVisible(smooth((t - T_STAR) / 0.8));
     setReveal(0.62 + 0.38 * smooth((t - T_LIFT) / 2.4));
 
-    if (strike) directCamera(dt);
-    else {
-    // Camera: one continuous glide along the spline; the gaze eases from the pond
-    // and the sky (where the signal plays) onto the hero framing as it rises.
-    const u = easeInOut(t / T_END);
-    const seg = u * 3, i = Math.min(2, Math.floor(seg)), f = seg - i;
-    catmull(camPos, pts[i], pts[i + 1], pts[i + 2], pts[i + 3], f);
-    camera.position.copy(camPos);
-    gaze.lerpVectors(L0, L1, smooth(t / T_RISE));
-    const g = smooth((t - T_RISE + 0.9) / (T_END - T_RISE + 0.6));
-    look.lerpVectors(gaze, lookEnd, g);
-    tmp.set(look.x + yawX * g, look.y, look.z);
-    camera.lookAt(tmp);
-    }
+    directCamera(dt);
 
     // ACT 4: the title, then hand over
     if (t >= T_REVEAL - (rush > 1 ? 0.5 : 0)) reveal();
@@ -364,7 +325,7 @@ export function playGardenIntro({
       done = true;
       off();
       flare(0);
-      if (fx) fx.driven = false; // the lingering droplets finish on the loop
+      fx.driven = false; // the lingering droplets finish on the loop
       settleLake();
       settleWorld();
       placeEnd();
@@ -426,11 +387,11 @@ export function playGardenIntro({
   // seek(0): tests restart the timeline (?perf=1 exposes window.__aw).
   return {
     skip: finish, get playing() { return !done; }, set timeScale(v) { timeScale = v; },
-    debug: { sigFrom, sigTo, centre, P, L0, L1, IMPACT, M_FROM, FLIGHT, T_HIT, T_END, get impactT() { return impactT; }, get t() { return t; } },
+    debug: { L0, IMPACT, M_FROM, FLIGHT, T_HIT, T_END, get impactT() { return impactT; }, get t() { return t; } },
     seek(v) {
-      t = v; greeted = 0; flare(0); signaled = drew = boat = gust1 = gust2 = fell = passSound = gustPass = false; impactT = -1; resetGaze();
-      signal?.clear(); fx?.clear(); lanterns.endGreet(); constellation.hideHints(); journey?.hideBoat?.();
-      if (strike) { lakeWake.uWake.value.w = 0; lakeWake.uGloom.value = 1; lakeGlow(0); }
+      t = v; greeted = 0; flare(0); drew = boat = gust1 = gust2 = fell = gustPass = false; impactT = -1; resetGaze();
+      fx.clear(); lanterns.endGreet(); constellation.hideHints(); journey?.hideBoat?.();
+      lakeWake.uWake.value.w = 0; lakeWake.uGloom.value = 1; lakeGlow(0);
     },
   };
 }
