@@ -99,13 +99,15 @@ export function playGardenIntro({
   // THE DIRECTED CAMERA (falling star), watched from beneath the hero cherry.
   // the watch point: deep under the canopy (its limbs overhead as the camera turns
   // west with the star), drifting a little toward the water
-  const C0 = portrait ? new Vector3(20.2, 1.4, -8.8) : new Vector3(19.7, 1.4, -6.2);
-  const Cw = portrait ? new Vector3(18.9, 1.5, -6.8) : new Vector3(18.3, 1.5, -4.1);
+  // Phase 1 (2026-12-28): the whole path stays 5+ m outside the crown (below its
+  // south edge), so the blossom frames the top and sides and never dissolves.
+  const C0 = portrait ? new Vector3(20.6, 1.35, -2.6) : new Vector3(20.3, 1.35, -1.9);
+  const Cw = portrait ? new Vector3(19.4, 1.35, -0.6) : new Vector3(19.0, 1.35, 0.1);
   const Ck = new Vector3().addVectors(Cw, camEnd).multiplyScalar(0.5).add(new Vector3(2.5, 3.0, 0)); // the rise bows up
   // the sakura shot: from under the canopy (close to the trunk, looking up into the
   // blossom) a short crane to C0, the gaze lifting to where the star appears
-  const S0 = portrait ? new Vector3(21.6, 1.2, -11.2) : new Vector3(21.2, 1.15, -8.4);
-  const Smid = portrait ? new Vector3(20.9, 1.3, -10) : new Vector3(20.5, 1.25, -7.3);
+  const S0 = portrait ? new Vector3(22.0, 1.3, -3.6) : new Vector3(21.8, 1.3, -3.0);
+  const Smid = portrait ? new Vector3(21.3, 1.3, -3.1) : new Vector3(21.1, 1.3, -2.5);
   const sak = [new Vector3().subVectors(S0, Smid).add(S0), S0, Smid, C0, new Vector3().subVectors(C0, Smid).add(C0)];
   const LS0 = new Vector3(17.5, 11.5, -17); // up into the limbs reaching over the water
   const flightPts = portrait ? FLIGHT_PORTRAIT : FLIGHT;

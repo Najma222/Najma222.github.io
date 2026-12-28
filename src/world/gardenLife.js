@@ -160,6 +160,16 @@ void main() {
 }
 `;
 
+// Cheap 3D value noise (0..1, trilinear over hashed lattice), for the canopy gaps and
+// the bark grain: irregular, no round cells.
+const VNOISE = `
+float sgHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float sgVnoise(vec3 x) {
+  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(sgHash(i), sgHash(i + vec3(1, 0, 0)), f.x), mix(sgHash(i + vec3(0, 1, 0)), sgHash(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(sgHash(i + vec3(0, 0, 1)), sgHash(i + vec3(1, 0, 1)), f.x), mix(sgHash(i + vec3(0, 1, 1)), sgHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}`;
+
 // The falling petals run on their own clock, so a gust (gust()) can hurry them
 // along for a moment: the opening's "magical breeze" after the meteor lands.
 const uPetalTime = { value: 0 };
@@ -175,7 +185,31 @@ export function createGardenLife(scene, settings, renderer) {
   const uTime = { value: 0 };
 
   // --- materials (shared) ---
-  const bark = new MeshLambertMaterial({ vertexColors: true, emissive: 0x040304 });
+  // Bark: dark natural wood (never flat black) with fine mottled grain, and a cool
+  // moonlit edge where a limb turns away from the viewer (reads against the sky).
+  const bark = new MeshLambertMaterial({ vertexColors: true, emissive: 0x050404 });
+  bark.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSgLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSgLocal = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSgLocal;\n' + VNOISE)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    // lift toward weathered grey-brown, then grain: long ridges + lichen patches
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.16, 0.14), 0.45);
+    float sgG = sgVnoise(vSgLocal * vec3(26.0, 5.0, 26.0));
+    float sgL = sgVnoise(vSgLocal * 6.0 + 3.1);
+    diffuseColor.rgb *= 0.72 + 0.5 * sgG;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.26, 0.27, 0.25), smoothstep(0.62, 0.85, sgL) * 0.5);
+  }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  {
+    float sgRim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+    totalEmissiveRadiance += vec3(0.055, 0.066, 0.1) * pow(sgRim, 2.5) + diffuseColor.rgb * 0.06;
+  }`);
+  };
+  bark.customProgramCacheKey = () => 'sgBark';
   // The flowers carry no vertex colours (smaller kit): each flower's tint, pale pink
   // to near white with a few deeper ones, comes from a hash of its position.
   const blossom = new MeshLambertMaterial({
@@ -192,13 +226,13 @@ export function createGardenLife(scene, settings, renderer) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vSgLocal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSgLocal = position;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSgLocal;\nfloat sgCluster = 1.0;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSgLocal;\nfloat sgCluster = 1.0;\n' + VNOISE)
       .replace('#include <color_fragment>', `#include <color_fragment>
   // soft blobs (no hard cells, so no facets up close)
   vec3 sgP = vSgLocal * 17.0;
   float sgH = sin(sgP.x) * sin(sgP.y * 1.3 + sgP.x * 0.4) * sin(sgP.z * 1.1 - sgP.y * 0.3);
   float sgSpeck = 0.9 + 0.14 * sgH;
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 0.83, 0.89), 0.3) * sgSpeck;`)
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.84, 0.90), 0.48) * sgSpeck;`)
       .replace('#include <emissivemap_fragment>',
         '#include <emissivemap_fragment>\n  totalEmissiveRadiance *= diffuseColor.rgb;')
       // Lacy rims: where a mass turns away from the viewer, irregular clusters
@@ -206,16 +240,18 @@ export function createGardenLife(scene, settings, renderer) {
       // into sprays with sky between them instead of a smooth pink balloon edge.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
   {
+    // fine irregular value noise (two octaves, ~a few blossoms across): gaps only
+    // toward the rims, never round holes in the faces turned to the viewer
     float sgFacing = abs(dot(normal, normalize(vViewPosition)));
-    vec3 sgQ = vSgLocal * 8.0;
-    float sgN = 0.5 + 0.5 * sin(sgQ.x * 1.7 + sin(sgQ.y * 2.3)) * sin(sgQ.y * 1.9 + sin(sgQ.z * 2.1)) * sin(sgQ.z * 1.6 + sgQ.x * 0.7);
-    if (sgN < max(0.1, smoothstep(0.6, 0.08, sgFacing) * 0.85)) discard; // + a few gaps through
-    sgCluster = smoothstep(0.15, 0.75, sgN);
+    float sgN = sgVnoise(vSgLocal * 15.0) * 0.62 + sgVnoise(vSgLocal * 37.0 + 7.3) * 0.38;
+    float sgEdge = smoothstep(0.7, 0.15, sgFacing);
+    if (sgN < sgEdge * 0.9) discard;
+    sgCluster = smoothstep(0.22, 0.78, sgN);
   }`)
       // Shadowed pockets between the sprays (deeper rose), so a crown reads as many
       // blossom clusters rather than one smooth mass.
-      .replace('#include <lights_fragment_begin>', `diffuseColor.rgb *= mix(0.5, 1.08, sgCluster);
-  totalEmissiveRadiance *= mix(0.45, 1.1, sgCluster);
+      .replace('#include <lights_fragment_begin>', `diffuseColor.rgb *= mix(0.74, 1.06, sgCluster);
+  totalEmissiveRadiance *= mix(0.66, 1.1, sgCluster);
 #include <lights_fragment_begin>`);
     nearFade(shader);
   };
