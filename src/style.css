@@ -157,7 +157,7 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
   transition:opacity .3s ease; }
 #ui > .edge-arrow{ pointer-events:none; }
 .edge-arrow[hidden]{ display:none; }
-.hint{ position:fixed; left:50%; bottom:calc(84px + var(--safe-b)); transform:translateX(-50%);
+.hint{ position:fixed; z-index:6; left:50%; bottom:calc(84px + var(--safe-b)); transform:translateX(-50%); /* above the HUD corner buttons (Boat): "Got it" must get the tap */
   padding:14px 16px 12px; font-size:13px; color:var(--white); width:min(360px, calc(100vw - 24px));
   transition:opacity .6s ease; }
 .hint-title{ margin:0 0 8px; font-family:'Space Grotesk', system-ui, sans-serif; font-size:15px; font-weight:500; letter-spacing:.01em; }
@@ -344,11 +344,17 @@ button, a{ touch-action:manipulation; /* no double-tap zoom on controls */ }
 /* The opening's actions start at the text's edge (the older centred rule is for
    the no-loader fallback). */
 #loader .opening-actions{ justify-content:flex-start; }
+/* Phones (2026-12-28): the two main choices side by side at one compact height, the
+   quiet "roam" link centred under them; type scales with the screen width. */
 @media (max-width:700px){
-  #loader .ld-enter, #loader .ld-free{ padding:12px 14px; white-space:nowrap; font-size:15px; }
-  #loader .opening-actions{ flex-wrap:nowrap; }
+  #loader .opening-actions{ display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:center; }
+  #loader .ld-enter, #loader .ld-free{ min-height:46px; padding:0 10px; white-space:nowrap;
+    font-size:clamp(13px, 3.7vw, 15px); }
+  #loader .ld-roam{ grid-column:1 / -1; justify-self:start; padding:6px 14px; font-size:clamp(12.5px, 3.4vw, 14px); }
+  #loader .opening-cue{ margin-top:6px; font-size:11px; }
+  #loader .aw-skip, #loader .aw-site, #loader .aw-sound{ padding:10px 14px; font-size:12.5px; }
 }
-@media (max-width:359px){ #loader .opening-actions{ flex-wrap:wrap; } }
+@media (max-width:340px){ #loader .opening-actions{ grid-template-columns:1fr; } }
 
 /* The HUD's Website link steps aside while the opening shows its own Website
    choices (no two links to the same page on screen at once). */

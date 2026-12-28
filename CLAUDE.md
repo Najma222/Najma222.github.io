@@ -126,40 +126,42 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   Canopy rims break into sprays (shader discard by facing + noise) with shadowed
   pockets between clusters. The pavilion's warm shoji light (garden.js; point
   light not on low, water slot on all tiers).
-- Celestial objects are WORLD-FIXED (sky.js CELESTIAL_R = 140): the moon is a point at
-  mirrorAnchor + MOON_DIR * 140 (updateMoon() re-aims the dome disc at it each frame)
-  and the NAJMA constellation group sits at mirrorAnchor scaled to that shell; neither
-  follows the camera (only the far star dome does). They show parallax as you move.
-- Sky reflections (sky.js MIRROR_GLSL): true planar mirror images of world-fixed
-  objects (anchor + direction * 140 m), drawn where camera -> mirror image meets
-  the water; never camera-relative, never faded by view direction. NAJMA's unlit
-  lines show as a silver guide (sky 0.26; on the water x3.6, unlit mirrored stars
-  x1.6), so the figure and its reflection read clearly before any lantern is lit.
-  The moon's reflection (water.js moonLane) uses the SAME mirror model: the moon as
-  a fixed point (anchor + moon direction * 140 m); its glitter column runs from that
-  image toward the viewer, so it is a vertical broken column under the moon from
-  every viewpoint (the old fixed lane turned into a searchlight beam from the side).
-  The column is a clearly visible silver broken shimmer (lane widens with distance,
-  sparkle-weighted, drifting bands). NAJMA's mirrored lines and stars waver with
-  distance and break into drifting ripple bands (sky.js mirrorShimmer). The glitter is capped just under the bloom threshold (MOON_CAP), or bloom smears
+- Celestial objects are at INFINITY (owner 2026-12-28, choice A; sky.js): the moon and
+  NAJMA keep their sky directions wherever the viewer is (drawn on a 140 m shell
+  around the camera, CELESTIAL_R), so they never slide across the sky as you move.
+  No cursor or look input touches them or their reflections.
+- Sky reflections (sky.js MIRROR_GLSL mirrorOnWater): true mirror images of objects at
+  infinity: direction d is seen on the water along (d.x, -d.y, d.z) from the eye, so
+  every reflection sits straight under its object on screen. NAJMA's unlit lines show
+  as a silver guide (sky 0.26; on the water x3.6, unlit mirrored stars x1.6), visible
+  on the title, the boat journey (when the view faces north) and while roaming.
+  The moon's reflection (water.js moonLane / moonBreak / moonPath) uses the same model:
+  it meets the water c.y / tan(elevation) toward the moon and runs from the far water
+  toward the viewer. It is a BROKEN shimmering silver path, never a solid beam:
+  irregular drifting ripple crests (moonBreak) with dark troughs, ragged edges and
+  glints on top. NAJMA's mirrored lines and stars waver with distance and break into
+  drifting ripple bands (sky.js mirrorShimmer). The glitter is capped just under the
+  bloom threshold (MOON_CAP), or bloom smears
   it into a milky veil over the pond on high / medium. Verify reflections with
   screenshots of the NATURAL state (never after constellation.preview()).
-- Opening (default): "The Garden Between Stars" (ui/gardenIntro.js, ~10.8 s, title at
-  ~9.6 s). Owner 2026-12-27: "follow the meteor along the sakura tree, like watching it
+- Opening (default): "The Garden Between Stars" (ui/gardenIntro.js, ~12.8 s, title at
+  ~11.5 s). Owner 2026-12-27: "follow the meteor along the sakura tree, like watching it
   from beneath, and continue to the meteor fall to the other side of the lake".
-  THE SAKURA SHOT (0-1.4 s): deep under the east-bank hero cherry, looking up into the
-  blossom, a short crane while the gaze lifts to the sky above the crown. THE WATCH
-  (1.2-7.5 s): the camera stays beneath the tree (a slow drift toward the water) and
+  THE SAKURA SHOT (0-2.4 s): below and just outside the east-bank hero cherry's crown
+  (the path stays 5+ m from the blossom, so it never dissolves), the gaze resting on the
+  blossom ~0.5 s, then lifting slowly (sine ease) to the sky above the crown. THE WATCH
+  (2.2-8.5 s): the camera stays below the tree (a slow drift toward the water) and
   PANS WITH THE FALLING STAR (world/starfallFx.js flight()): it appears above the
   crown, falls through / past the blossom and across the lake on ONE STRAIGHT line
   (M_FROM (68.9, 37, -75.2) -> IMPACT (-2.65, 0, 6.2), the owner's red point; open
   water left of the final view's foreground lotus, waterDist ~11.7; ~5 s, lands at
-  ~6.2 s), the far side of the lake as seen from the tree. The star is walked so the
+  ~7.2 s), the far side of the lake as seen from the tree. The star is walked so the
   camera turns at an even, eased rate (evenPan, angles from the watch point) while it
   drifts across the frame from the centre to low left (sStart -> sEnd, a long stroke,
-  so the camera turns less and the blossom stays in view): following, never pinned.
+  so the camera turns less and the blossom stays in view): following, never pinned; the
+  lock-on eases in over ~1.2 s (owner 2026-12-28: slower turns).
   White-hot head, warm tail (capped to ~10 degrees of sky), fine sparks, mirrored.
-  THE RISE (7.5-10.8 s): held on the splash ~1.3 s, then a bowed rise over the water
+  THE RISE (8.2-12.8 s): held on the splash ~1 s, then a slow bowed rise (4.6 s) over the water
   into the final view while the garden awakens. Same line on every screen. Never
   toward NAJMA.
   At the strike (a GENTLE, SMALL landing, owner 2026-12-27): a small soft

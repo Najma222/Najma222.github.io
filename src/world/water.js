@@ -86,26 +86,25 @@ uniform float uGloom;
 uniform vec3 uMirrorAnchor;
 varying vec3 vWorld;
 
-// The moon's reflection is the mirror image of the moon placed, exactly like
-// NAJMA's stars (sky.js MIRROR_GLSL), at a fixed point in the world: anchor + moon
-// direction * 140 m. Its image sits where the line from the camera to that mirror
-// point meets the water, so the moon's reflection and NAJMA's stay together and
-// shift with the same parallax. The glitter column then runs, as real moonlight
-// on rippled water does, from the far water through the image toward the viewer:
-// a vertical column under the moon from every viewpoint, never a beam across the
-// pond. (The old fixed lane looked like a searchlight from the side.)
+// The moon's reflection: the moon is at infinity (sky.js), so its mirror image is
+// seen along (d.x, -d.y, d.z) from the eye, d = the moon's direction; m = where that
+// ray meets the water (c.y / tan(elevation) away, toward the moon). The glitter
+// column runs, as real moonlight on rippled water does, from the far water through
+// m toward the viewer: always straight under the moon on screen, from every
+// viewpoint, and the same mirror model as NAJMA's stars (sky.js MIRROR_GLSL).
 // Returns 0..1 across the column; widthScale widens it (the glints use a wider mask).
-vec3 moonObject() { return uMoonPos; } // the moon's fixed world point (sky.js updateMoon)
+// moonAlong / moonSide: the fragment in the column's frame (for its broken texture).
+float moonAlong, moonSide;
+vec3 moonObject() { return uMoonPos; } // camera + moon direction * 140 m (sky.js updateMoon)
 float moonLane(vec3 v, float widthScale) {
-  vec3 obj = moonObject();
   vec3 c = cameraPosition;
-  float t = c.y / max(c.y + obj.y, 1e-3);              // camera -> mirror image meets y = 0
-  vec2 m = c.xz + (obj.xz - c.xz) * t;
-  vec2 ax = normalize(m - c.xz);
+  vec3 d = normalize(moonObject() - c);
+  vec2 ax = normalize(d.xz);
+  float mDist = c.y * length(d.xz) / max(d.y, 1e-3);   // eye -> mirror point on the water
   vec2 rel = vWorld.xz - c.xz;
   float along = dot(rel, ax);
   float side = rel.x * ax.y - rel.y * ax.x;
-  float mDist = length(m - c.xz);
+  moonAlong = along; moonSide = side;
   // About the same width on screen at every distance (world width grows with it).
   float width = (0.5 + along * 0.065) * widthScale;
   float lane = exp(-(side * side) / (width * width));
@@ -251,17 +250,25 @@ float glints(vec2 p, float dist) {
   return mix(s, 0.42, smoothstep(15.0, 45.0, dist)); // far: a steady broken shimmer, still visible
 }
 
-// Moonlight path: a vertical lane on the water under the moon, widening
-// toward the viewer, made of glints.
+// Moonlight path: a broken, shimmering silver path on the water under the moon,
+// widening toward the viewer. Never a solid beam: ripple crests (across the line
+// of sight, irregular spacing, drifting) catch the light and the troughs between
+// them go dark, the edges are ragged, and the glints sparkle on top.
+float moonBreak() {
+  float a = moonAlong, sd = moonSide;
+  float w1 = sin(a * 1.7 + 1.6 * sin(a * 0.31 + uTime * 0.23) + sd * 0.55 - uTime * 0.9);
+  float w2 = sin(a * 0.73 - uTime * 0.47 + 2.2 * sin(sd * 0.8 + a * 0.11));
+  float w3 = sin(a * 3.1 + sd * 1.7 + uTime * 1.3);
+  float crest = max(w1 * 0.6 + w2 * 0.4, 0.0);
+  return clamp(crest * crest * 1.6 + 0.12 + 0.18 * max(w3, 0.0), 0.0, 1.0);
+}
 vec3 moonPath(vec3 v, float sparkle) {
   float lane = moonLane(v, 1.0);
-  // Narrow and broken: the moon's reflection breaks into vertical dashes.
-  // A soft silver core (so the column always reads) broken into bright dashes.
-  // Slow drifting bands so the column shimmers as a whole, not only per glint.
-  float band = 0.8 + 0.2 * sin(vWorld.z * 1.7 + uTime * 1.3 + sin(vWorld.x * 2.1 + uTime * 0.7));
-  return uMoonColor * lane * (0.3 + 2.6 * sparkle * sparkle) * band;
+  // Ragged edges: the column's width breathes along its length.
+  float rag = 0.75 + 0.25 * sin(moonAlong * 0.9 + moonSide * 1.3 + uTime * 0.6);
+  float brk = moonBreak();
+  return uMoonColor * lane * rag * (0.55 * brk + 3.6 * sparkle * sparkle * (0.3 + 0.9 * brk));
 }
-
 vec3 haze(vec3 col, float dist) {
   // "Fog": the far water melts into the horizon glow.
   return mix(col, uGlow * uGain, smoothstep(30.0, 75.0, dist) * 0.35);
@@ -343,7 +350,7 @@ void main() {
   // No wave normals here, so the moon's column gets a little more: a soft silver
   // lane under brighter broken highlights (still a trail, not a white stripe).
   float gl = glints(vWorld.xz, dist);
-  col += min(moonPath(v, gl) * 1.3 + uMoonColor * moonLane(v, 0.5) * (0.02 + 0.05 * gl), vec3(0.95)); // no bloom on low: may go brighter
+  col += min(moonPath(v, gl) * 1.3 + uMoonColor * moonLane(v, 0.5) * (0.02 + 0.05 * gl) * moonBreak(), vec3(0.95)); // no bloom on low: may go brighter
   col += starLight(vec3(0.0, 1.0, 0.0), v);
   col += lanternGlow(vec3(0.0, 1.0, 0.0), v);
   col += vec3(0.55, 0.75, 0.95) * (ripples(vWorld.xz).z * 0.12); // crests only, no normals

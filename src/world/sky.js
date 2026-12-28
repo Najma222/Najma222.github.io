@@ -30,32 +30,30 @@ const BLENDER_SKY = {
   glow: new Color().setRGB(0.075, 0.072, 0.20),
   violet: new Color().setRGB(0.16, 0.12, 0.30),
 };
-// Reflections of the sky (stars, NAJMA, moon column) are painted on the water at
-// FIXED world positions: where the mirrored sky direction, seen from this anchor
-// (the start viewpoint, set by main.js), meets the pond. Before, the mirrors were
-// flipped copies inside the sky groups, which follow the camera, so they slid
-// along with the player like a screen overlay.
+// The sky is at INFINITY (owner 2026-12-28, choice A): the moon and NAJMA keep
+// their directions wherever the viewer is, like the real sky, so they never slide
+// across the sky as you glide, and their reflections always sit under them on
+// screen. mirrorAnchor is only the start viewpoint (main.js); the celestial
+// centre is the camera, written every frame (sky.update / constellation.update).
 export const mirrorAnchor = { value: new Vector3(0, 6, 22) };
 export const mirrorTime = { value: 0 };
-// The celestial objects live at fixed world points, MIRROR_R from the anchor: the
-// moon at anchor + MOON_DIR * 140 m, NAJMA's figure on the same 140 m shell. The
-// water reflections use exactly these points, so sky and reflection always agree.
+// Celestial objects are drawn on a 140 m shell around the viewer (inside the far
+// plane, in front of the 220 m dome): moon = camera + MOON_DIR * 140.
 export const CELESTIAL_R = 140;
 const _moonPos = new Vector3(), _domeC = new Vector3(), _up = new Vector3(0, 1, 0);
-export function updateMoon(domeCentre) {
-  _moonPos.copy(mirrorAnchor.value).addScaledVector(MOON_DIR, CELESTIAL_R);
+export function updateMoon(domeCentre, viewer) {
+  _moonPos.copy(viewer).addScaledVector(MOON_DIR, CELESTIAL_R);
   skyUniforms.uMoonPos.value.copy(_moonPos);
   const d = skyUniforms.uMoonDir.value.copy(_moonPos).sub(domeCentre).normalize();
   skyUniforms.uMoonU.value.crossVectors(d, _up).normalize();
   skyUniforms.uMoonV.value.crossVectors(skyUniforms.uMoonU.value, d).normalize();
 }
-// Sky reflections are TRUE planar mirror images of world-fixed objects: each sky
-// point is placed at anchor + direction * MIRROR_R (a fixed place in the world),
-// mirrored through the water plane, and drawn where the line from the camera to
-// that mirror image crosses the water. So the reflection keeps its shape (a
-// recognisable, upside-down NAJMA), shifts naturally with perspective as the
-// viewer moves, and belongs to one place in the world: it never rides along with
-// the camera, and it never fades when the viewer turns.
+// Sky reflections are TRUE planar mirror images of objects at infinity: a sky
+// direction d is seen on the water along (d.x, -d.y, d.z) from the eye, i.e. where
+// that ray meets the pond. So the reflection is always straight under its object
+// on screen, keeps its (upside-down) shape, and is tied only to the sky and the
+// water plane: the mouse moves nothing, and moving the eye changes only the
+// perspective, exactly as on a real pond.
 export const MIRROR_GLSL = /* glsl */ `
 uniform vec3 uMirrorAnchor;
 uniform float uMirrorTime;
@@ -63,11 +61,9 @@ const float MIRROR_R = 140.0;
 // p: a sky point relative to the dome centre. Returns the world point on the
 // water where its reflection is seen; far = its distance from the camera.
 vec3 mirrorOnWater(vec3 p, out float far) {
-  vec3 obj = uMirrorAnchor + normalize(p) * MIRROR_R;
-  vec3 img = vec3(obj.x, -obj.y, obj.z);
+  vec3 d = normalize(p);
   vec3 c = cameraPosition;
-  float t = (c.y - 0.03) / max(c.y - img.y, 1e-3);
-  vec3 w = c + (img - c) * t;
+  vec3 w = c + vec3(d.x, -d.y, d.z) * ((c.y - 0.03) / max(d.y, 0.004));
   far = length(w.xz - c.xz);
   // Ripples: the image wavers sideways, more with distance (as on a real pond).
   float r = sin(w.z * 1.3 + uMirrorTime * 1.1) + 0.5 * sin(w.z * 2.9 - uMirrorTime * 1.7 + w.x * 0.4);
@@ -366,12 +362,11 @@ export function createSky(scene, settings, { camera, renderer }) {
     update(dt, t) {
       tA.value = t; tB.value = t; mirrorTime.value = t;
       prA.value = prB.value = renderer.getPixelRatio();
-      // The star field is "infinitely" far: keep it centred on the camera
-      // horizontally. The moon (drawn on the dome) is NOT: it is a fixed world point,
-      // re-aimed from the dome's centre every frame.
+      // The sky is infinitely far: the dome follows the camera horizontally and the
+      // moon keeps its direction from the viewer (re-aimed from the dome's centre).
       group.position.x = camera.position.x;
       group.position.z = camera.position.z;
-      updateMoon(_domeC.set(group.position.x, group.position.y, group.position.z));
+      updateMoon(_domeC.set(group.position.x, group.position.y, group.position.z), camera.position);
     },
     dispose() {
       scene.remove(group);
@@ -693,7 +688,7 @@ export function createConstellation(scene, count, { camera, renderer }) {
     // World position of chunk i's key star (where the i-th spark should fly).
     targetFor(i, out) {
       const gi = Math.min(i, groups.length - 1);
-      return out.copy(verts[groups[gi].key]).multiplyScalar(CELESTIAL_R / C_RADIUS).add(mirrorAnchor.value);
+      return out.copy(verts[groups[gi].key]).multiplyScalar(CELESTIAL_R / C_RADIUS).add(camera.position);
     },
 
     // Light the next chunk (a spark just arrived). Lanterns beyond the number
@@ -726,10 +721,10 @@ export function createConstellation(scene, count, { camera, renderer }) {
     },
 
     update(dt, t) {
-      // NAJMA is a FIXED constellation in the world: its figure sits on the 140 m
-      // shell around the anchor (where its water reflection is computed), never
-      // moved with the camera, so it shifts with parallax like any real object.
-      group.position.copy(mirrorAnchor.value);
+      // NAJMA is a constellation at infinity: its figure keeps its place in the
+      // sky (on the 140 m shell around the viewer), its reflection is the mirror
+      // image of those directions (mirrorOnWater). No cursor or look input is used.
+      group.position.copy(camera.position);
       group.scale.setScalar(CELESTIAL_R / C_RADIUS);
       shared.uPixelRatio.value = renderer.getPixelRatio();
       finale += (finaleTarget - finale) * (1 - Math.exp(-1.5 * dt));

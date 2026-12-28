@@ -1,5 +1,5 @@
 // "The Garden Between Stars": the default opening, played in the real garden the
-// moment it is drawn (~10.8 s). The garden is the star of it; one rare celestial event,
+// moment it is drawn (~12.8 s). The garden is the star of it; one rare celestial event,
 // a meteor, wakes it, and every event answers the one before.
 //   ACT 1  0.0 s  THROUGH THE SAKURA: low on the east bank, under the hero cherry's
 //                 limbs (they frame the top of the view), the camera glides forward
@@ -58,14 +58,15 @@ const FLIGHT_PORTRAIT = FLIGHT;
 // water) and pans with the star as it falls past the tree and across the lake to the
 // far side (the sketch's red point). It is held on the splash, then the camera rises
 // over the water into the final view while the garden awakens.
-const T_GLIDE0 = 1.4;
-const T_FALL = 1.2, FALL = 5.0; // lands at ~6.2 s
+// owner 2026-12-28: the blossom held ~1 s longer, slower turns (gaze, lock-on, rise)
+const T_GLIDE0 = 2.4;
+const T_FALL = 2.2, FALL = 5.0; // lands at ~7.2 s
 const T_HIT = T_FALL + FALL;
 // after the strike the lit lake breathes ~0.8 s before the garden answers
 const T_NAJMA = T_HIT + 1.0, T_LANTERNS = T_HIT + 1.1, LANTERN_GAP = 0.22;
 const T_MOON = T_HIT + 0.7, T_PAVILION = T_HIT + 0.8, T_BOAT = T_HIT + 1.6;
-const T_RISE = T_HIT + 1.3; // the splash watched from beneath the tree
-const T_REVEAL = T_HIT + 3.4, T_END = T_HIT + 4.6; // the rise into the final view
+const T_RISE = T_HIT + 1.0; // the splash watched from beneath the tree
+const T_REVEAL = T_HIT + 4.3, T_END = T_HIT + 5.6; // the rise into the final view
 const T_FIREFLY = T_HIT + 0.7, T_STAR = T_HIT + 1.8, T_LIFT = T_HIT - 0.3;
 const AWAKE = 0.55, GLOW_REST = 0.15; // what stays of the awakened lake afterwards
 const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
@@ -111,7 +112,7 @@ export function playGardenIntro({
   const sak = [new Vector3().subVectors(S0, Smid).add(S0), S0, Smid, C0, new Vector3().subVectors(C0, Smid).add(C0)];
   const LS0 = new Vector3(17.5, 11.5, -17); // up into the limbs reaching over the water
   const flightPts = portrait ? FLIGHT_PORTRAIT : FLIGHT;
-  const aim = new Vector3();
+  const aim = new Vector3(), dirA = new Vector3(), dirB = new Vector3();
   const sndV = new Vector3(); // the star on screen, for the sound's pan
   // THE PAN WITH THE STAR: the camera turns to follow it, while the star itself drifts
   // gently across the frame (high right -> low left of centre), so the sky, the
@@ -343,16 +344,24 @@ export function playGardenIntro({
       const u = easeInOut(t / T_GLIDE0);
       const seg = u * 2, k = Math.min(1, Math.floor(seg));
       catmull(camPos, sak[k], sak[k + 1], sak[k + 2], sak[k + 3], seg - k);
-      aim.lerpVectors(LS0, flightPts[0], easeSine(u));
+      // the gaze rests on the blossom first, then lifts slowly to the sky
+      // (gentle sine ease, ~35 deg/s at most; toward the star itself once it falls, so
+      // the hand-over to the watch is seamless)
+      // Blend DIRECTIONS (not points: the blossom is near, the sky far, and a point
+      // lerp would swing the view fastest at the start).
+      const kg = easeSine((t - 0.5) / (T_GLIDE0 - 0.5));
+      dirA.subVectors(LS0, camPos).normalize();
+      dirB.subVectors(fell && fx.flying ? fx.head : flightPts[0], camPos).normalize();
+      aim.copy(camPos).addScaledVector(dirA.lerp(dirB, kg).normalize(), 40);
     } else if (t < T_RISE) {
       // the watch: beneath the tree, drifting toward the water, turning with the star
       const u = easeSine(Math.min(1, (t - T_GLIDE0) / (T_HIT - T_GLIDE0)));
       camPos.lerpVectors(C0, Cw, u);
       aim.copy(fell ? (fx.flying ? fx.head : IMPACT) : flightPts[0]);
-      follow = fell ? 1 : 0;
+      follow = fell ? smooth((t - T_FALL) / 1.2) : 0; // eases onto the star, no snap
     } else {
       // the rise: from beneath the tree, up and over the water into the final view
-      const u = easeInOut(Math.min(1, (t - T_RISE) / (T_END - T_RISE))), v = 1 - u;
+      const u = smooth((t - T_RISE) / (T_END - T_RISE)), v = 1 - u; // softer than a cubic ease
       camPos.set(0, 0, 0).addScaledVector(Cw, v * v).addScaledVector(Ck, 2 * u * v).addScaledVector(camEnd, u * u);
       aim.copy(IMPACT);
       follow = 1;
@@ -360,8 +369,13 @@ export function playGardenIntro({
     camera.position.copy(camPos);
     // into the final framing over the rise (look = the un-yawed target placeEnd expects)
     const g = t > T_RISE ? smooth((t - T_RISE) / (T_END - T_RISE)) : 0;
-    const gl = t > T_RISE ? smooth((t - T_RISE) / ((T_END - T_RISE) * 0.6)) : 0; // the gaze levels early
-    look.lerpVectors(aim, lookEnd, gl);
+    const gl = t > T_RISE ? smooth((t - T_RISE) / ((T_END - T_RISE) * 0.95)) : 0; // the gaze levels over the whole rise
+    // blend directions (and distances), so the gaze turns evenly; gl = 1 is exactly lookEnd
+    if (gl > 0) {
+      const da = dirA.subVectors(aim, camPos).length(), db = dirB.subVectors(lookEnd, camPos).length();
+      dirA.divideScalar(da || 1).lerp(dirB.divideScalar(db || 1), gl).normalize();
+      look.copy(camPos).addScaledVector(dirA, da + (db - da) * gl);
+    } else look.copy(aim);
     tmp.set(look.x + yawX * g, look.y, look.z);
     camera.lookAt(tmp);
     const w = follow * (1 - gl);
