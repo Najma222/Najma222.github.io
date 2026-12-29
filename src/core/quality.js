@@ -35,11 +35,13 @@ export const quality = {
 
 // Pixels each tier aims to draw per frame (canvas CSS px x pixel ratio, squared).
 const PIXEL_BUDGET = { high: 3.2e6, medium: 1.6e6, low: 0.75e6 };
-const MIN_SCALE = 0.55;
+// The lowest render scale: on a phone's dense screen 0.55 still looks sharp; on a
+// laptop / desktop it looked visibly blurry (owner 2026-12-29), so they stop at 0.7.
+const minScale = () => (isSmallScreen() ? 0.55 : 0.7);
 const scaleListeners = [];
 export function onScaleChange(fn) { scaleListeners.push(fn); }
 export function setScale(v) {
-  const s = Math.round(Math.max(MIN_SCALE, Math.min(quality.maxScale, v)) * 100) / 100;
+  const s = Math.round(Math.max(minScale(), Math.min(quality.maxScale, v)) * 100) / 100;
   if (s === quality.scale) return;
   quality.scale = s;
   for (let i = 0; i < scaleListeners.length; i++) scaleListeners[i](s);
@@ -48,7 +50,7 @@ export function setScale(v) {
 export function budgetScale(settings, w = innerWidth, h = innerHeight) {
   const pr = Math.min(window.devicePixelRatio || 1, isSmallScreen() ? Math.min(1.5, settings.pixelRatioCap) : settings.pixelRatioCap);
   const px = w * h * pr * pr;
-  return Math.max(MIN_SCALE, Math.min(1, Math.sqrt(PIXEL_BUDGET[settings.name] / px)));
+  return Math.max(minScale(), Math.min(1, Math.sqrt(PIXEL_BUDGET[settings.name] / px)));
 }
 
 const listeners = [];
@@ -167,7 +169,8 @@ export async function refineTier(loop, { active = always } = {}) {
 // Runtime guard (CLAUDE.md): if fps stays under `floor` for `seconds` consecutive
 // seconds, drop one tier. Never upgrades. Measures real time; a long gap
 // (hidden tab, list view open) restarts the count.
-export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2, active = always } = {}) {
+export function watchFps(loop, { floor = 30, scaleFloor = 26, seconds = 3, graceSeconds = 2, active = always } = {}) {
+  let scaleLow = 0;
   let start = 0;
   let prev = 0;
   let frames = 0;
@@ -186,14 +189,20 @@ export function watchFps(loop, { floor = 30, seconds = 3, graceSeconds = 2, acti
     frames = 0;
     if (grace > 0) { grace--; return; }
     low = fps < floor ? low + 1 : 0;
-    high = fps > 55 ? high + 1 : 0;
+    // Sharpness comes back when there is clear headroom (it was > 55 fps, which a
+    // laptop that once dipped never reached, so it stayed blurry for the whole visit).
+    high = fps > 45 ? high + 1 : 0;
     if (!quality.forcedScale) {
-      // Resolution first: instant, no rebuild. Two slow seconds -> 15% fewer pixels.
-      if (low >= 2 && quality.scale > MIN_SCALE + 0.01) {
-        console.info(`[quality] ${Math.round(fps)} fps, render scale ${quality.scale} -> ${Math.max(MIN_SCALE, quality.scale - 0.15).toFixed(2)}`);
-        setScale(quality.scale - 0.15); low = 0; grace = 1; return;
+      // Resolution first: instant, no rebuild. Two slow seconds -> 10% fewer pixels,
+      // only below `scaleFloor` fps (a little under the tier floor: a blurry garden
+      // looks worse than a 26 fps one).
+      const slow = fps < scaleFloor;
+      scaleLow = slow ? scaleLow + 1 : 0;
+      if (scaleLow >= 2 && quality.scale > minScale() + 0.01) {
+        console.info(`[quality] ${Math.round(fps)} fps, render scale ${quality.scale} -> ${Math.max(minScale(), quality.scale - 0.1).toFixed(2)}`);
+        setScale(quality.scale - 0.1); scaleLow = 0; low = 0; grace = 1; return;
       }
-      if (high >= 5 && quality.scale < quality.maxScale) { setScale(quality.scale + 0.1); high = 0; grace = 1; return; }
+      if (high >= 4 && quality.scale < quality.maxScale) { setScale(quality.scale + 0.1); high = 0; grace = 1; return; }
     }
     if (low >= seconds && !quality.forced && quality.tier !== 'low') {
       console.info(`[quality] ${Math.round(fps)} fps for ${seconds}s, dropping from ${quality.tier}`);

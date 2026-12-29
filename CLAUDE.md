@@ -367,10 +367,10 @@ Initial JS+assets < 3 MB. 60 fps on a mid laptop, >= 30 fps on a mid phone
 - High tier antialiasing is FXAA at the end of the composer chain (a multisampled
   half-float target drew a blank frame on some renderers).
 - Debounced resize and orientationchange handling. Pixel ratio capped by tier.
-- Render scale first (core/quality.js quality.scale 0.55..1, pixel budget per tier:
+- Render scale first (core/quality.js quality.scale 0.7..1 on laptops / desktops, 0.55..1 on phones, pixel budget per tier:
   high 3.2 MP, medium 1.6 MP, low 0.75 MP): the garden is fill-rate bound (half the
-  pixels = 2.5x fps on an Intel Iris Xe). watchFps lowers the scale 15% after 2 slow
-  seconds (no rebuild) and raises it again with headroom; only at the floor does it
+  pixels = 2.5x fps on an Intel Iris Xe). watchFps lowers the scale 10% after 2 seconds under 26 fps (no rebuild) and
+  raises it again above 45 fps; only at the floor does it
   drop a tier (a tier change rebuilds the world). Intel integrated GPUs (not Arc)
   start on low. ?scale=0.8 forces a scale. Never upgrade the tier automatically.
   three's Cache is on (a rebuild never re-downloads models).

@@ -127,17 +127,19 @@ vec3 lanternGlow(vec3 n, vec3 v) {
     vec3 d = L.xyz - vWorld;
     float d2 = dot(d, d);
     vec3 dl = d * inversesqrt(d2);
-    float s = pow(max(dot(r, dl), 0.0), 300.0);
+    float rd = dot(r, dl);
     float hd = length(d.xz);
     vec2 lh = d.xz / max(hd, 0.001);
     float across = rh.x * lh.y - rh.y * lh.x;       // sideways angle off the lantern
-    float wA = 0.55 / max(hd, 1.0) + 0.006;         // ~ the lantern's half-width
+    float wA = 0.32 / max(hd, 1.0) + 0.004;         // ~ the lantern's half-width
+    // Far off its streak, its glint and its pool (all < 1/1000 of full): skip the rest.
+    if (abs(across) > 3.2 * wA && rd < 0.975 && d2 > 400.0) continue;
+    float s = pow(max(rd, 0.0), 300.0);
     float along = r.y - dl.y;                       // up/down angle off it
     // Black mirror water: no diffuse pool, just the lantern's reflection --
     // a narrow column of light running toward the viewer, broken by the ripples.
     // Tuned by eye against garden_v5: narrow and short vertically, so each lantern
     // lights only its own reflection column, not the water around it.
-    wA = 0.32 / max(hd, 1.0) + 0.004;
     float streak = exp(-(across * across) / (wA * wA) - (along * along) / 0.012)
                  * step(0.0, dot(rh, lh));
     float brk = 0.35 + 0.65 * smoothstep(-0.2, 0.6, sin(vWorld.z * 5.1 + uTime * 1.7 + vWorld.x * 0.6) * sin(vWorld.z * 2.3 - uTime * 1.1));

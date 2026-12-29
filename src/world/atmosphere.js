@@ -48,19 +48,23 @@ uniform float uLayer;   // 0..1 up the stack
 varying vec3 vWorld;
 ${NOISE}
 void main() {
-  // long bands across the view, drifting sideways, each layer a little offset
-  vec2 p = vWorld.xz * vec2(0.045, 0.16) + vec2(uTime * 0.012 + uLayer * 3.1, uTime * 0.002 - uLayer * 1.7);
-  float n = sgFbm(p);
-  float bands = smoothstep(0.42, 0.78, n);
-  // higher layers are thinner and patchier
-  bands *= mix(1.0, smoothstep(0.5, 0.85, sgNoise(p * 2.1 + 4.0)), uLayer);
   // over the pond (an ellipse around it), thicker toward the middle / far water,
-  // gone close to the camera (never a sheet on the lens)
+  // gone close to the camera (never a sheet on the lens). Tested first: outside
+  // it the noise below is never computed (most of the plane's pixels).
   vec2 q = (vWorld.xz - vec2(-1.0, -12.0)) / vec2(30.0, 38.0);
   float pond = 1.0 - smoothstep(0.75, 1.1, length(q));
   // thin around the viewer (a low boat camera looks through the layers at a grazing angle)
   float near = smoothstep(5.0, 22.0, distance(vWorld.xz, cameraPosition.xz));
-  float a = bands * pond * near * uStrength;
+  float mask = pond * near * uStrength;
+  if (mask < 0.003) discard;
+  // long bands across the view, drifting sideways, each layer a little offset
+  vec2 p = vWorld.xz * vec2(0.045, 0.16) + vec2(uTime * 0.012 + uLayer * 3.1, uTime * 0.002 - uLayer * 1.7);
+  float n = sgFbm(p);
+  float bands = smoothstep(0.42, 0.78, n);
+  if (bands <= 0.0) discard;
+  // higher layers are thinner and patchier
+  bands *= mix(1.0, smoothstep(0.5, 0.85, sgNoise(p * 2.1 + 4.0)), uLayer);
+  float a = bands * mask;
   if (a < 0.003) discard;
   // moonlit: a touch brighter toward the moon's side
   vec3 col = uColor * (0.9 + 0.25 * smoothstep(-10.0, 20.0, vWorld.x));

@@ -83,11 +83,17 @@ float ridgeCrest(float a, float H, float rid, vec3 w, vec3 ph, vec3 tr) {
 
 // GLSL: ridgeReflect(r, sky) returns what a reflected ray r sees: the nearest
 // ridge it hits (foot lighter, crest darker), otherwise `sky`.
+// The steepest a crest can rise (tan of its elevation from the pond): crest <= H,
+// plus trees up to 1.2 x their height, over the layer's distance.
+const RIDGE_MAX_T = Math.max(...RIDGE_LAYERS.map((L) => (L.H + (L.tree ? L.tree[0] * 1.2 : 0)) / L.R)) * 1.05;
 export const RIDGE_GLSL = /* glsl */ `
 ${CREST_GLSL}
 vec3 ridgeReflect(vec3 r, vec3 sky) {
   float hor = max(length(r.xz), 1e-4);
   float t = r.y / hor;                  // tan(elevation)
+  // Above every crest (most of the lake, which mirrors the high sky): nothing to
+  // test. Saves the five layers' crest maths on the bulk of the water's pixels.
+  if (t > ${f(RIDGE_MAX_T)}) return sky;
   float a = atan(r.x, -r.z);
   if (abs(a) > ${f(ARC)}) return sky;
   vec3 col = sky;
