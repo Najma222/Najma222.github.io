@@ -158,6 +158,7 @@ function boot() {
     perf('fireflies+lotus+life');
     const off = loop.add((dt, t) => { sky.update(dt, t); water.update(dt, t); fireflies.update(dt, t); lotus.update(dt, t); life.update(dt, t); atmo.update(dt, t); });
     world = {
+      treesReady: life.ready,
       gust: (v) => life.gust(v),
       mistGlow: (f) => atmo.glow(f),
       dispose() { off(); sky.dispose(); water.dispose(); shore.dispose(); fireflies.dispose(); lotus.dispose(); life.dispose(); atmo.dispose(); },
@@ -232,13 +233,17 @@ function boot() {
     if (shown) return;
     shown = true;
     perf('first draw');
-    drawing = true;
-    requestAnimationFrame(() => requestAnimationFrame(() => {
+    drawing = true; // frames are drawn (and new shaders warmed) behind the veil
+    // The opening starts on the sakura: wait for the trees (at most 8 s more), or it
+    // would open on an empty sky and the tree would pop in.
+    const treesIn = Promise.race([world?.treesReady ?? Promise.resolve(), new Promise((r) => setTimeout(r, 8000))]);
+    treesIn.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
       perf(`scene visible, programs ${ctx.renderer.info.programs?.length}`);
-      loader?.sceneVisible();
       markReady();
       if (loader) {
         // The opening: the sakura, the falling star, the lake, NAJMA, the lanterns.
+        // It places its camera first; the veil lifts two drawn frames later, so the
+        // final view is never seen before the sakura shot.
         intro = playGardenIntro({
           root: loaderEl, loop, camera: ctx.camera, star, look, lotus: heroLotus, fx, garden, lanterns, constellation, journey,
           fireflies: firefliesFade, setReveal, gust: (v) => { world?.gust?.(v); chimes.gust(v); },
@@ -250,11 +255,19 @@ function boot() {
           onDone: afterIntro,
         });
         if (PERF) { window.__aw = intro; window.__fx = fx; window.__chimes = chimes; }
+        // Lift the veil only after two frames were really DRAWN from the sakura camera
+        // (a shader warm-up pauses drawing; the old frame would show the final view).
+        let drawn = 0;
+        const offVeil = loop.add(() => {
+          if (!drawing || rewarming || ++drawn < 3) return;
+          queueMicrotask(offVeil); // not mid-iteration of the update list
+          loader?.sceneVisible();
+        });
       }
       // The fps probe only counts frames that are really drawn.
       refineTier(loop, { active: () => drawing && !rewarming })
         .then(() => watchFps(loop, { active: () => drawing && !rewarming }));
-    }));
+    })));
   }
   // Stop watching for new models a few seconds after the last one arrived (their
   // parse and set-up run after the download), or after 45 s in any case.

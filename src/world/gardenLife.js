@@ -421,7 +421,9 @@ export function createGardenLife(scene, settings, renderer) {
   // --- the Blender kit: trees and shoreline plants ---
   let dead = false;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  loader.loadAsync(KIT_URL).then((gltf) => {
+  // `ready` settles once the trees are in the scene (or the kit failed): the opening
+  // waits for it, so the sakura shot never starts on an empty sky.
+  const ready = loader.loadAsync(KIT_URL).then((gltf) => {
     if (dead) return;
     const kit = {};
     gltf.scene.traverse((o) => {
@@ -524,6 +526,7 @@ export function createGardenLife(scene, settings, renderer) {
   }
 
   return {
+    ready,
     // A breeze: petals rush along for a few seconds (strength ~1), then calm.
     gust(v = 1) { gustV = Math.max(gustV, v); },
     update(dt, t) {

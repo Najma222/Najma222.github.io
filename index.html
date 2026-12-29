@@ -76,8 +76,12 @@
          paint; once the garden is drawn the story line, the invitation and the
          choices follow in a short stagger. A tap, click or key (.shown) skips it. */
       #loader .loader-tag, #loader .ld-intro{ opacity:0; }
-      #loader.scene .loader-tag{ animation:ldIn .8s ease .35s both; }
-      #loader.scene .ld-intro{ animation:ldIn .8s ease .75s both; }
+      /* Owner 2026-12-29: the intro first, then the title. While the garden loads only
+         the quiet loading line shows; the title, lines and choices come at the intro's
+         end (.ready). */
+      #loader:not(.ready) .ld-text{ visibility:hidden; }
+      #loader.ready .loader-tag{ animation:ldIn .8s ease .35s both; }
+      #loader.ready .ld-intro{ animation:ldIn .8s ease .75s both; }
       #loader.ready .opening-cue{ animation:ldIn .8s ease 1.7s both; }
       #loader.shown .loader-tag, #loader.shown .ld-intro, #loader.shown .loader-actions, #loader.shown .opening-cue{ animation-delay:0s !important; animation-duration:.2s !important; }
       #loader .ld-enter, #loader .ld-free{ min-height:48px; padding:12px 22px; border-radius:999px; cursor:pointer;
