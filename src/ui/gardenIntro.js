@@ -1,5 +1,5 @@
 // "The Garden Between Stars": the default opening, played in the real garden the
-// moment it is drawn (~12.8 s). The garden is the star of it; one rare celestial event,
+// moment it is drawn (~15.3 s). The garden is the star of it; one rare celestial event,
 // a meteor, wakes it, and every event answers the one before.
 //   ACT 1  0.0 s  THROUGH THE SAKURA: low on the east bank, under the hero cherry's
 //                 limbs (they frame the top of the view), the camera glides forward
@@ -16,7 +16,7 @@
 //                 lights the garden from below (lighting.wake: cherry undersides,
 //                 eaves, bridge) and the mist (atmosphere.glow). NAJMA is never its
 //                 destination; the constellation draws itself independently.
-//   ACT 3  7.2 s  THE GARDEN AWAKENS (after the lit lake breathes): NAJMA draws itself (and its reflection), the
+//   ACT 3  9.7 s  THE GARDEN AWAKENS (after the lit lake breathes): NAJMA draws itself (and its reflection), the
 //                 lanterns kindle one by one in a path around the pond, the moon's
 //                 silver column brightens on the water, the pavilion's shoji warms,
 //                 fireflies rise, a breeze carries petals over the water, the boat
@@ -60,7 +60,7 @@ const FLIGHT_PORTRAIT = FLIGHT;
 // over the water into the final view while the garden awakens.
 // owner 2026-12-28: the blossom held ~1 s longer, slower turns (gaze, lock-on, rise)
 const T_GLIDE0 = 2.4;
-const T_FALL = 2.2, FALL = 5.0; // lands at ~7.2 s
+const T_FALL = 2.2, FALL = 7.5; // lands at ~9.7 s (owner 2026-12-29: 1.5x slower, it lingers in the blossom)
 const T_HIT = T_FALL + FALL;
 // after the strike the lit lake breathes ~0.8 s before the garden answers
 const T_NAJMA = T_HIT + 1.0, T_LANTERNS = T_HIT + 1.1, LANTERN_GAP = 0.22;
@@ -109,7 +109,31 @@ export function playGardenIntro({
   // blossom) a short crane to C0, the gaze lifting to where the star appears
   const S0 = portrait ? new Vector3(22.0, 1.3, -3.6) : new Vector3(21.8, 1.3, -3.0);
   const Smid = portrait ? new Vector3(21.3, 1.3, -3.1) : new Vector3(21.1, 1.3, -2.5);
-  const sak = [new Vector3().subVectors(S0, Smid).add(S0), S0, Smid, C0, new Vector3().subVectors(C0, Smid).add(C0)];
+  // ONE continuous glide S0 -> Smid -> C0 -> Cw over the sakura shot and the watch
+  // (owner 2026-12-29: the camera stopped at C0 and set off again, a visible
+  // stop-and-go). Sampled once by arc length, so the speed only follows the easing.
+  const glidePts = [new Vector3().subVectors(S0, Smid).add(S0), S0, Smid, C0, Cw, new Vector3().subVectors(Cw, C0).add(Cw)];
+  const GLIDE_N = 240;
+  const glide = [], glideLen = [0];
+  {
+    const raw = [];
+    for (let i = 0; i <= GLIDE_N; i++) {
+      const f = (i / GLIDE_N) * 3, k = Math.min(2, Math.floor(f));
+      raw.push(catmull(new Vector3(), glidePts[k], glidePts[k + 1], glidePts[k + 2], glidePts[k + 3], f - k));
+      if (i) glideLen.push(glideLen[i - 1] + raw[i].distanceTo(raw[i - 1]));
+    }
+    const total = glideLen[GLIDE_N];
+    for (let j = 0, i = 0; j <= GLIDE_N; j++) {     // resample at even arc length
+      const want = (j / GLIDE_N) * total;
+      while (i < GLIDE_N - 1 && glideLen[i + 1] < want) i++;
+      const seg = glideLen[i + 1] - glideLen[i] || 1;
+      glide.push(new Vector3().lerpVectors(raw[i], raw[i + 1], Math.min(1, (want - glideLen[i]) / seg)));
+    }
+  }
+  const glideAt = (out, u) => {                        // u 0..1 along the glide (no allocation)
+    const f = Math.min(1, Math.max(0, u)) * GLIDE_N, i = Math.min(GLIDE_N - 1, Math.floor(f));
+    return out.lerpVectors(glide[i], glide[i + 1], f - i);
+  };
   const LS0 = new Vector3(17.5, 11.5, -17); // up into the limbs reaching over the water
   const flightPts = portrait ? FLIGHT_PORTRAIT : FLIGHT;
   const aim = new Vector3(), dirA = new Vector3(), dirB = new Vector3();
@@ -341,9 +365,7 @@ export function playGardenIntro({
     if (t < T_GLIDE0) {
       // the sakura shot: crane under the canopy, the gaze lifting from the blossom to
       // the sky above the crown where the star appears
-      const u = easeInOut(t / T_GLIDE0);
-      const seg = u * 2, k = Math.min(1, Math.floor(seg));
-      catmull(camPos, sak[k], sak[k + 1], sak[k + 2], sak[k + 3], seg - k);
+      glideAt(camPos, easeSine(t / T_HIT));
       // the gaze rests on the blossom first, then lifts slowly to the sky
       // (gentle sine ease, ~35 deg/s at most; toward the star itself once it falls, so
       // the hand-over to the watch is seamless)
@@ -355,8 +377,7 @@ export function playGardenIntro({
       aim.copy(camPos).addScaledVector(dirA.lerp(dirB, kg).normalize(), 40);
     } else if (t < T_RISE) {
       // the watch: beneath the tree, drifting toward the water, turning with the star
-      const u = easeSine(Math.min(1, (t - T_GLIDE0) / (T_HIT - T_GLIDE0)));
-      camPos.lerpVectors(C0, Cw, u);
+      glideAt(camPos, easeSine(t / T_HIT)); // the same glide, continuing (holds at Cw after the strike)
       aim.copy(fell ? (fx.flying ? fx.head : IMPACT) : flightPts[0]);
       follow = fell ? smooth((t - T_FALL) / 1.2) : 0; // eases onto the star, no snap
     } else {

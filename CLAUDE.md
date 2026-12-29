@@ -144,24 +144,25 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   bloom threshold (MOON_CAP), or bloom smears
   it into a milky veil over the pond on high / medium. Verify reflections with
   screenshots of the NATURAL state (never after constellation.preview()).
-- Opening (default): "The Garden Between Stars" (ui/gardenIntro.js, ~12.8 s, title at
-  ~11.5 s). Owner 2026-12-27: "follow the meteor along the sakura tree, like watching it
+- Opening (default): "The Garden Between Stars" (ui/gardenIntro.js, ~15.3 s, title at
+  ~14 s). Owner 2026-12-27: "follow the meteor along the sakura tree, like watching it
   from beneath, and continue to the meteor fall to the other side of the lake".
-  THE SAKURA SHOT (0-2.4 s): below and just outside the east-bank hero cherry's crown
+  THE SAKURA SHOT (0-2.4 s; the camera makes ONE continuous eased glide from here to
+  the watch point, never stopping in between, owner 2026-12-29): below and just outside the east-bank hero cherry's crown
   (the path stays 5+ m from the blossom, so it never dissolves), the gaze resting on the
   blossom ~0.5 s, then lifting slowly (sine ease) to the sky above the crown. THE WATCH
-  (2.2-8.5 s): the camera stays below the tree (a slow drift toward the water) and
+  (2.2-11 s): the camera stays below the tree (a slow drift toward the water) and
   PANS WITH THE FALLING STAR (world/starfallFx.js flight()): it appears above the
   crown, falls through / past the blossom and across the lake on ONE STRAIGHT line
   (M_FROM (68.9, 37, -75.2) -> IMPACT (-2.65, 0, 6.2), the owner's red point; open
-  water left of the final view's foreground lotus, waterDist ~11.7; ~5 s, lands at
-  ~7.2 s), the far side of the lake as seen from the tree. The star is walked so the
+  water left of the final view's foreground lotus, waterDist ~11.7; ~7.5 s, 1.5x slower by
+  the owner 2026-12-29, lands at ~9.7 s), the far side of the lake as seen from the tree. The star is walked so the
   camera turns at an even, eased rate (evenPan, angles from the watch point) while it
   drifts across the frame from the centre to low left (sStart -> sEnd, a long stroke,
   so the camera turns less and the blossom stays in view): following, never pinned; the
   lock-on eases in over ~1.2 s (owner 2026-12-28: slower turns).
   White-hot head, warm tail (capped to ~10 degrees of sky), fine sparks, mirrored.
-  THE RISE (8.2-12.8 s): held on the splash ~1 s, then a slow bowed rise (4.6 s) over the water
+  THE RISE (10.7-15.3 s): held on the splash ~1 s, then a slow bowed rise (4.6 s) over the water
   into the final view while the garden awakens. Same line on every screen. Never
   toward NAJMA.
   At the strike (a GENTLE, SMALL landing, owner 2026-12-27): a small soft
