@@ -55,13 +55,13 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 function wrap(d) { while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; }
 
 export function createBoatJourney({
-  scene, canvas, camera, star, follow, uiRoot, isCardOpen, describeStop, onArrive, pickLantern, onBoard, onLeave,
+  scene, canvas, camera, star, follow, uiRoot, isCardOpen, describeStop, info, onArrive, pickLantern, onBoard, onLeave,
   onRoam, // (clientX, clientY): a tap on open water while sailing = leave the boat and glide there
   boardLabel = 'Board the boat', // the floating button over the boat in free exploration
   opening = null, // { name, tagline, onList, onExplore }: the first-screen title moment
   lanternCount = 6, // projects in the garden: stops only for lanterns that exist
 }) {
-  const built = buildRoute();
+  const built = buildRoute(lanternCount);
   const { curve, length } = built;
   const stops = built.stops.filter((st) => st.lantern === undefined || st.lantern < lanternCount);
   const n = stops.length;
@@ -184,11 +184,8 @@ export function createBoatJourney({
   if (!coarse) sailHint.append(keyHint);
   sailHint.setAttribute('aria-hidden', 'true');
 
-  const panel = el('aside', 'boat-stop glass');
-  panel.setAttribute('aria-live', 'polite');
-  panel.hidden = true;
-
-  uiRoot.append(startChip, rail, leaveBtn, sailHint, panel);
+  // Stops show in the shared info panel (ui/infoPanel.js, source 'stop').
+  uiRoot.append(startChip, rail, leaveBtn, sailHint);
 
   // --- opening: the loading screen (index.html #loader) becomes the way in ---
   // Until the garden is ready it shows progress; then Begin / Explore appear and
@@ -249,60 +246,18 @@ export function createBoatJourney({
     startChip.hidden = sailing || !!openingEl;
     rail.hidden = !sailing;
     leaveBtn.hidden = !sailing;
-    if (!sailing) { sailHint.hidden = true; panel.hidden = true; shownStop = -1; }
+    if (!sailing) { sailHint.hidden = true; if (shownStop >= 0) info?.closeFrom('stop'); shownStop = -1; }
   }
   refreshChrome();
 
   function renderPanel(k) {
-    const st = stops[k];
-    const d = describeStop(st);
-    panel.replaceChildren();
-    panel.className = `boat-stop glass ${d.className || ''}`;
-    const kick = el('p', 'boat-stop-kicker', `${d.kicker}  ·  ${k + 1} / ${n}`);
-    const h = el('h2', '', d.title);
-    if (d.image) {
-      const img = el('img', 'boat-stop-img');
-      img.src = d.image; img.alt = ''; img.loading = 'lazy';
-      panel.append(img);
-    }
-    panel.append(kick, h);
-    if (d.text) panel.append(el('p', 'boat-stop-text', d.text));
-    if (d.desc) panel.append(el('p', 'boat-stop-desc', d.desc));
-    if (d.note) panel.append(el('p', 'boat-stop-note', d.note));
-    if (d.chips?.length) {
-      const ul = el('ul', 'chips');
-      for (const c of d.chips) ul.append(el('li', '', c));
-      panel.append(ul);
-    }
-    const hide = el('button', 'boat-stop-close');
-    hide.append(icon('close'));
-    hide.type = 'button';
-    hide.setAttribute('aria-label', 'Hide this panel');
-    hide.addEventListener('click', () => { panel.classList.remove('show'); panel.hidden = true; });
-    panel.prepend(hide);
-    const row = el('div', 'boat-stop-actions');
-    if (d.onDetails) {
-      const b = el('button', 'btn', d.detailsLabel || 'Details');
-      b.type = 'button';
-      b.addEventListener('click', d.onDetails);
-      row.append(b);
-    }
-    for (const l of d.links || []) {
-      const a = el('a', 'btn', l.label);
-      a.href = l.href;
-      if (/^https?:/.test(l.href)) { a.target = '_blank'; a.rel = 'noopener'; }
-      row.append(a);
-    }
+    const d = describeStop(stops[k]);
+    const actions = [...(d.actions || [])];
     if (k === n - 1) {
-      const again = el('button', 'btn', 'Sail again');
-      again.type = 'button';
-      again.addEventListener('click', () => goTo(0));
-      const free = el('button', 'btn', 'Explore freely');
-      free.type = 'button';
-      free.addEventListener('click', leaveBoat);
-      row.append(again, free);
+      actions.push({ label: 'Sail again', onClick: () => goTo(0) });
+      actions.push({ label: 'Explore freely', onClick: leaveBoat });
     }
-    if (row.children.length) panel.append(row);
+    info?.show(d.key, { ...d, kicker: `${d.kicker}  ·  stop ${k + 1} / ${n}`, actions }, { source: 'stop' });
   }
 
   // --- picking the boat (click / tap to board) ---
@@ -587,8 +542,8 @@ export function createBoatJourney({
       for (let k = 0; k < n; k++) if (P >= pa[k] - PANEL_RANGE && P <= pb[k] + PANEL_RANGE) show = k;
       if (show !== shownStop) {
         shownStop = show;
-        if (show >= 0) { renderPanel(show); panel.hidden = false; requestAnimationFrame(() => panel.classList.add('show')); }
-        else { panel.classList.remove('show'); panel.hidden = true; }
+        if (show >= 0) renderPanel(show);
+        else info?.closeFrom('stop');
       }
       // Progress rail.
       railFill.style.height = `${(P / P_END) * 100}%`;
@@ -601,7 +556,7 @@ export function createBoatJourney({
       scene.remove(boat);
       for (const d of disposables) d.dispose();
       openingEl?.remove(); removeEventListener('keydown', onOpeningKey);
-      startChip.remove(); rail.remove(); leaveBtn.remove(); sailHint.remove(); panel.remove(); boardBtn.remove();
+      startChip.remove(); rail.remove(); leaveBtn.remove(); sailHint.remove(); boardBtn.remove();
       canvas.removeEventListener('pointermove', onHover);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('pointerdown', onDown);

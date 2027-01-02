@@ -79,25 +79,32 @@ export const LANTERN_SLOTS = [
   { x: -2.6, z: -11.6, support: 'arm', base: 'water', yaw: 0 },       // middle centre, end of the zigzag bridge
   { x: 21.0, z: -17.2, support: 'arm', base: 'bank', yaw: Math.PI },  // middle right, east bank
   { x: PAVILION.x, z: PAVILION.z + KIT_HOOKS.eave.z * PAVILION_SCALE, support: 'eave' }, // background, under the moon
+  // Featured projects 7-9 (owner 2026-12-28: up to 9 lanterns, each with a boat stop):
+  { x: 11.5, z: -7.0, support: 'arm', base: 'water', yaw: Math.PI },  // middle right, open water east of the moon path
+  { x: -13.5, z: -31.5, support: 'arm', base: 'water', yaw: 0 },     // background left, the north-west bay
+  { x: -6.5, z: -40.0, support: 'arm', base: 'water', yaw: 0 },      // far background, by the north shore
 ];
-const BACKGROUND_EXTRA = [
-  { x: 2.5, z: -36, support: 'arm', base: 'water', yaw: 0 },
-  { x: -15, z: -26, support: 'arm', base: 'water', yaw: 0 },
-  { x: 16, z: -7, support: 'arm', base: 'water', yaw: Math.PI },
-];
+// The garden holds at most this many lanterns (featured projects; the rest are listed
+// under "More projects" in Jump to and on /website/). data/source.js uses it.
+export const MAX_GARDEN_LANTERNS = LANTERN_SLOTS.length;
 // Arm reach for the largest lantern (garden.js scales the kit by lantern size):
 // blockers sit at the estimated post position, generous enough for every size.
 export const ARM_REACH_MAX = 1.55 * 0.88 * 1.35;
 
-for (const s of LANTERN_SLOTS) {
+// Supports block the star only where a lantern actually hangs (slot < activeSlots):
+// an empty slot leaves open water. main.js calls setActiveLanternSlots(n) at boot.
+let activeSlots = LANTERN_SLOTS.length;
+export function setActiveLanternSlots(n) { activeSlots = Math.min(n, LANTERN_SLOTS.length); }
+export const activeLanternSlots = () => LANTERN_SLOTS.slice(0, activeSlots); // plants / lotus keep clear of these
+LANTERN_SLOTS.forEach((s, slot) => {
   if (s.support === 'arm') {
     const bx = s.x - Math.cos(s.yaw) * ARM_REACH_MAX, bz = s.z + Math.sin(s.yaw) * ARM_REACH_MAX;
     // post: the star keeps ~0.9 from it; stepping stone: ~1.6 (covers the stone)
-    BLOCKERS.push({ a: { x: bx, z: bz }, b: { x: bx, z: bz }, r: s.base === 'stone' ? -0.6 : -1.3 });
+    BLOCKERS.push({ a: { x: bx, z: bz }, b: { x: bx, z: bz }, r: s.base === 'stone' ? -0.6 : -1.3, slot });
   } else if (s.support === 'deck') {
-    BLOCKERS.push({ a: { x: s.x - 1.3, z: s.z }, b: { x: s.x + 1.3, z: s.z }, r: 0 });
+    BLOCKERS.push({ a: { x: s.x - 1.3, z: s.z }, b: { x: s.x + 1.3, z: s.z }, r: 0, slot });
   }
-}
+});
 
 // No extra landforms: islets and promontories were replaced by hanging supports.
 function landformDist() { return Infinity; }
@@ -199,6 +206,7 @@ export function navDist(x, z) {
   let d = waterDist(x, z);
   for (let i = 0; i < BLOCKERS.length; i++) {
     const b = BLOCKERS[i];
+    if (b.slot !== undefined && b.slot >= activeSlots) continue;
     const s = segDist(x, z, b.a.x, b.a.z, b.b.x, b.b.z) - b.r;
     if (s < d) d = s;
   }
@@ -246,14 +254,13 @@ export const POND_REACH = (() => {
   return m;
 })();
 
-// Lantern positions for n projects: the composed slots first, then extras.
+// Lantern positions for n projects: the composed slots (the garden shows at most
+// MAX_GARDEN_LANTERNS); a far arc only as a safety net beyond that.
 export function lanternSlot(i, n) {
   if (i < LANTERN_SLOTS.length) return LANTERN_SLOTS[i];
   const k = i - LANTERN_SLOTS.length;
-  if (k < BACKGROUND_EXTRA.length) return BACKGROUND_EXTRA[k];
-  // Far arc for anything beyond that, kept in open water.
-  const extra = n - LANTERN_SLOTS.length - BACKGROUND_EXTRA.length;
-  const t = extra > 1 ? (k - BACKGROUND_EXTRA.length) / (extra - 1) : 0.5;
+  const extra = n - LANTERN_SLOTS.length;
+  const t = extra > 1 ? k / (extra - 1) : 0.5;
   const p = { x: -18 + 30 * t, z: -38 + 6 * Math.sin(t * Math.PI) };
   return clampToWater(p, 4);
 }

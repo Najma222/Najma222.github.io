@@ -51,7 +51,7 @@ export function wakeLake(x, z, strength = 1) {
 
 // Lantern light on the lake (pools + reflections), written by world/lanterns.js.
 // xyz = lantern position, w = strength (0 = slot unused).
-export const MAX_LANTERN_LIGHTS = 9; // 6 lanterns + the pavilion's shoji + 2 stone lanterns
+export const MAX_LANTERN_LIGHTS = 12; // up to 9 lanterns + the pavilion's shoji + 2 stone lanterns
 export const lanternLights = {
   uLanternPos: { value: Array.from({ length: MAX_LANTERN_LIGHTS }, () => new Vector4(0, 0, 0, 0)) },
   uLanternCol: { value: Array.from({ length: MAX_LANTERN_LIGHTS }, () => new Color(0, 0, 0)) },

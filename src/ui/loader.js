@@ -13,25 +13,39 @@ export const REVEAL_MS = 900; // matches the CSS transitions in index.html
 
 export function createLoader(root, { onList } = {}) {
   if (!root) return null;
-  const status = root.querySelector('.ld-status');
-  const bar = root.querySelector('.ld-bar');
-  const fill = root.querySelector('.ld-bar i');
-  const stageEl = root.querySelector('.ld-stage');
+  // Two status lines: the waiting screen's (before the garden is drawn) and the
+  // panel's (models still arriving behind the opening). Both show the same stage.
+  const status = root.querySelector('.ld-act .ld-status');
+  const bars = root.querySelectorAll('.ld-bar');
+  const fills = root.querySelectorAll('.ld-bar i');
+  const stageEls = root.querySelectorAll('.ld-stage');
   const recoverEl = root.querySelector('.ld-recover');
   root.querySelector('.ld-list')?.addEventListener('click', () => onList?.());
 
-  let gone = false, visible = false, modelsDone = false;
+  let gone = false, visible = false, modelsDone = false, compiled = false;
   let models = { loaded: 0, total: 0 };
 
   function stage(text, fraction) {
-    if (stageEl && stageEl.textContent !== text) stageEl.textContent = text;
+    if (stageEls[0] && stageEls[0].textContent !== text) window.__sgProgress?.(); // the watchdog in index.html
+    for (const s of stageEls) if (s.textContent !== text) s.textContent = text;
     const f = Math.max(0, Math.min(1, fraction));
-    if (fill) fill.style.transform = `scaleX(${f.toFixed(3)})`;
-    bar?.setAttribute('aria-valuenow', String(Math.round(f * 100)));
-    bar?.setAttribute('aria-label', text);
+    for (const i of fills) i.style.transform = `scaleX(${f.toFixed(3)})`;
+    for (const b of bars) {
+      b.classList.remove('idle'); // real numbers from here on (no fake progress)
+      if (!b.hasAttribute('role')) continue;
+      b.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+      b.setAttribute('aria-label', text);
+    }
   }
   function showModels() {
-    if (!visible || !status) return;
+    // before the garden is drawn: the waiting screen shows the models once shaders are done
+    if (!visible) {
+      if (!compiled) return;
+      if (models.total && !modelsDone) stage(`Lighting the lanterns · ${models.loaded} of ${models.total}`, models.loaded / models.total);
+      else stage('Setting the scene…', 1);
+      return;
+    }
+    if (!status) return;
     if (modelsDone || models.total === 0) { status.hidden = true; return; }
     status.hidden = false;
     stage(`Lighting the lanterns · ${models.loaded} of ${models.total}`, models.loaded / models.total);
@@ -51,13 +65,16 @@ export function createLoader(root, { onList } = {}) {
   return {
     // Stage 1: shader warm-up before the first frame.
     compileProgress(i, n) {
-      if (!visible) stage('Preparing the garden…', n ? i / n : 0);
+      if (!visible && !compiled) stage('Preparing the garden…', n ? i / n : 0);
     },
+    // Stage 1 is over (the garden draws behind the veil): show the models' real count.
+    compiled() { compiled = true; showModels(); },
     // The garden is drawn: the night-sky stand-in fades, stage 2 (if any) shows.
     sceneVisible() {
       if (visible) return;
       visible = true;
       root.classList.add('scene');
+      root.classList.remove('failed', 'slow'); // it got there after all
       if (recoverEl) recoverEl.hidden = true;
       showModels();
     },

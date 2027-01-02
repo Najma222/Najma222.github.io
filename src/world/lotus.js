@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { reducedMotion } from '../core/quality.js';
 import { MOON_DIR } from './sky.js';
-import { LANTERN_SLOTS, SPAWN, waterDist } from './pond.js';
+import { activeLanternSlots, SPAWN, waterDist } from './pond.js';
 import { BEHIND } from '../player/followCam.js';
 import { buildRoute } from './boatRoute.js';
 import { mulberry32 } from './sky.js';
@@ -25,15 +25,20 @@ const KIT_URL = `${import.meta.env.BASE_URL}models/garden/lotus_kit.glb`;
 // reflection. Seeded, so the garden looks the same on every visit.
 // [cx, cz, leaves]
 const CLUSTERS = [[15.8, -8.8, 7], [5.0, -33.4, 6], [-21.4, -24.6, 7], [-0.6, -33.6, 5], [18.6, -24.4, 6]];
-const routeSamples = buildRoute().curve.getSpacedPoints(300);
-const clearOfRoute = (x, z, r) => routeSamples.every((p) => (p.x - x) ** 2 + (p.z - z) ** 2 >= r * r);
+// The boat's route for the lanterns that exist (pond.js activeLanternSlots), built
+// once, when the lotus is first placed (after main.js has set the lantern count).
+let routeSamples = null;
+const clearOfRoute = (x, z, r) => {
+  routeSamples ??= buildRoute(activeLanternSlots().length).curve.getSpacedPoints(300);
+  return routeSamples.every((p) => (p.x - x) ** 2 + (p.z - z) ** 2 >= r * r);
+};
 // Open-water rules (same as the composition was designed with).
 const CAM_Z = SPAWN.z + BEHIND;
 const MOON_SLOPE = MOON_DIR.x / -MOON_DIR.z;
 function strayReason(x, z) {
   if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 4.2) return 'spawn area';
   if (z < CAM_Z && Math.abs(x - (CAM_Z - z) * MOON_SLOPE) < 3) return 'moonlight path';
-  for (const s of LANTERN_SLOTS) {
+  for (const s of activeLanternSlots()) {
     if (z > s.z - 1 && z < s.z + 7 && Math.abs(x - s.x) < 1.9) return 'a lantern reflection';
   }
   if (waterDist(x, z) < 0.2) return 'land';

@@ -22,7 +22,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { reducedMotion } from '../core/quality.js';
 import { mulberry32 } from './sky.js';
 import { groundAt } from './shore.js';
-import { BRIDGE, ISLAND, PAVILION, PIER, SHORE_POINTS, ZIGZAG, LANTERN_SLOTS, navDist, waterDist } from './pond.js';
+import { BRIDGE, ISLAND, PAVILION, PIER, SHORE_POINTS, ZIGZAG, activeLanternSlots, navDist, waterDist } from './pond.js';
 
 const KIT_URL = `${import.meta.env.BASE_URL}models/garden/cherry_kit_v3.glb`;
 
@@ -56,7 +56,7 @@ export const TREES = [
 // Plants keep away from the open water in front of every lantern (its view and
 // its reflection) and from the pier / bridge footprints.
 function clearOfLanterns(x, z) {
-  for (const s of LANTERN_SLOTS) if (Math.hypot(x - s.x, z - s.z) < 2.2) return false;
+  for (const s of activeLanternSlots()) if (Math.hypot(x - s.x, z - s.z) < 2.2) return false;
   return true;
 }
 

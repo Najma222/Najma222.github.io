@@ -42,8 +42,33 @@ export function mergeContent(base, over = {}) {
   return out;
 }
 
+// Which projects hang as lanterns in the 3D garden (owner 2026-12-28): the ones
+// ticked "Featured" in /admin/ (all of them while none is ticked), in CMS order, at
+// most `max` (the garden's composed lantern spots, pond.js MAX_GARDEN_LANTERNS).
+// Everything else is listed under "More projects" (Jump to, the plain list and
+// /website/ show every published project).
+export function gardenSplit(projects, max) {
+  const anyFeatured = projects.some((p) => p.featured);
+  const picked = anyFeatured ? projects.filter((p) => p.featured) : projects;
+  const garden = picked.slice(0, max);
+  const more = projects.filter((p) => !garden.includes(p));
+  return { garden, more };
+}
+
 // Resolves { owner, projects, content, error } (kept async so the boot code stays the same).
 export async function loadPortfolio() {
   const content = contentSeed;
-  return { owner: toOwner(content), projects: seed.projects || [], content, error: null };
+  let projects = seed.projects || [];
+  // Dev only (stripped from the build): ?lanterns=N previews the garden with N
+  // projects (copies of the real ones) to check the extra lantern spots and stops.
+  if (import.meta.env.DEV) {
+    const n = Number(new URLSearchParams(location.search).get('lanterns'));
+    if (n > 0 && projects.length) {
+      projects = Array.from({ length: n }, (_, i) => {
+        const p = projects[i % projects.length];
+        return i < projects.length ? p : { ...p, id: `${p.id}-copy${i}`, title: `${p.title} (copy ${i + 1})` };
+      });
+    }
+  }
+  return { owner: toOwner(content), projects, content, error: null };
 }

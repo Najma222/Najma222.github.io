@@ -42,16 +42,33 @@ export function createFollowCam(camera, star) {
   const fr = { fov: 55, back: 0, up: 0, yaw: 0 };
   const MAX_YAW = 1.31, MIN_PITCH = -0.14, MAX_PITCH = 0.31;
   let yawT = 0, pitchT = 0, yaw = 0, pitch = 0; // look-around: target and eased
+  let lookRate = 8; // 1/s; lookToward() turns gently (2.2), hands-on look is quick
+  // the info panel: aim a little right (rad) / lower (m) so the scene clears it; eased
+  let shiftT = 0, shift = 0, dropT = 0, drop = 0;
 
   return {
     get active() { return active; },
     get lookYaw() { return yaw; },
     // Look around (radians, + = right / up). Clamped; eased in update().
     addLook(dYaw, dPitch) {
+      lookRate = 8;
       yawT = Math.max(-MAX_YAW, Math.min(MAX_YAW, yawT + dYaw));
       pitchT = Math.max(MIN_PITCH, Math.min(MAX_PITCH, pitchT + dPitch));
       if (reducedMotion) { yaw = yawT; pitch = pitchT; }
     },
+    // Turn the view (eased, clamped like addLook) so the point (x, z) is ahead of the star.
+    lookToward(x, z) {
+      const dx = x - star.position.x, dz = z - star.position.z;
+      if (dx * dx + dz * dz < 0.01) return;
+      // part of the way (60%, at most 50 deg): the target sits in the frame while the
+      // view keeps the garden's main direction and the camera stays out of the trees
+      const A = 0.87;
+      yawT = Math.max(-A, Math.min(A, 0.6 * Math.atan2(dx, -dz)));
+      pitchT = 0;
+      lookRate = 2.2;
+      if (reducedMotion) { yaw = yawT; pitch = pitchT; }
+    },
+    setPanelOffset(yawRad, downM) { shiftT = yawRad; dropT = downM; if (reducedMotion) { shift = shiftT; drop = dropT; } },
     resetLook() { yawT = 0; pitchT = 0; if (reducedMotion) { yaw = 0; pitch = 0; } },
     get looking() { return Math.abs(yawT) > 0.02 || Math.abs(pitchT) > 0.02; },
     // Take over from the intro's camera without a jump.
@@ -88,14 +105,16 @@ export function createFollowCam(camera, star) {
       }
       const p = star.position;
       const rates = director ? director(want, wantLook, f, dt) : null;
-      const kl = 1 - Math.exp(-8 * dt);
+      const kl = 1 - Math.exp(-lookRate * dt);
       yaw += (yawT - yaw) * kl; pitch += (pitchT - pitch) * kl;
+      const ks = 1 - Math.exp(-2.5 * dt);
+      shift += (shiftT - shift) * ks; drop += (dropT - drop) * ks;
       if (!rates) {
         // orbit around the star: forward = (sin yaw, -cos yaw), right = (cos yaw, sin yaw)
         const sy = Math.sin(yaw), cy = Math.cos(yaw), back = BEHIND + f.back;
-        const side = Math.tan(f.yaw) * (LOOK_AHEAD + back);
+        const side = Math.tan(f.yaw + shift) * (LOOK_AHEAD + back);
         want.set(p.x - sy * back, p.y + ABOVE + f.up, p.z + cy * back);
-        wantLook.set(p.x + sy * LOOK_AHEAD + cy * side, p.y + LOOK_UP + tilt * TILT_UP + Math.tan(pitch) * LOOK_AHEAD, p.z - cy * LOOK_AHEAD + sy * side);
+        wantLook.set(p.x + sy * LOOK_AHEAD + cy * side, p.y + LOOK_UP - drop + tilt * TILT_UP + Math.tan(pitch) * LOOK_AHEAD, p.z - cy * LOOK_AHEAD + sy * side);
       }
       // While ramping the camera rides the curve tightly (the speed ramp IS the ease).
       camera.position.lerp(want, 1 - Math.exp(-(fast ? 14 : rates ? rates.pos : POS_RATE) * dt));

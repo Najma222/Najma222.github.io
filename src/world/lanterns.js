@@ -15,8 +15,16 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { quality, reducedMotion } from '../core/quality.js';
 import { lanternLights, MAX_LANTERN_LIGHTS } from './water.js';
 import { mulberry32 } from './sky.js';
-import { lanternSlot, navDist, NAV_MARGIN } from './pond.js';
+import { lanternSlot, navDist, NAV_MARGIN, clampToWater } from './pond.js';
 import { hangLantern } from './lanternSupports.js';
+
+// Distance from a lantern to the nearest spot the star can glide to.
+const reachP = { x: 0, z: 0 };
+function reachDist(x, z) {
+  reachP.x = x; reachP.z = z;
+  clampToWater(reachP, NAV_MARGIN + 0.3);
+  return Math.hypot(reachP.x - x, reachP.z - z);
+}
 import { groundAt } from './shore.js';
 import { makeGlowTexture } from './glow.js';
 
@@ -358,7 +366,10 @@ export function createLanterns(scene, projects, { settings }) {
       // wherever it can actually get to, so every lantern stays easy to light.
       // (+1.6: a Jump-to glide stops a little outside NAV_MARGIN, e.g. ~0.9 further
       // out in front of the pavilion; 0.9 here left that lantern unlit by millimetres.)
-      igniteRadius: Math.max(2.4 + L.scale * 0.9, NAV_MARGIN - navDist(L.x, L.z) + 1.6),
+      // navDist alone under-measures lanterns on land (the west-bank deck: a tap on
+      // it glides to 4.0 m, the radius was 3.8): also cover the nearest point a tap
+      // can glide to (movement clamps to NAV_MARGIN + 0.3), plus 1.2.
+      igniteRadius: Math.max(2.4 + L.scale * 0.9, NAV_MARGIN - navDist(L.x, L.z) + 1.6, reachDist(L.x, L.z) + 1.2),
       lit: false,
       litT: 0, // 0..1 ignition blend
       slot: i < MAX_LANTERN_LIGHTS ? i : -1,

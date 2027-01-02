@@ -4,18 +4,23 @@
 //   - click or tap on the water: glide there
 //   - hold and drag (touch or mouse): the star keeps chasing the pointer
 // The pond edge (and the pier / bridge footprints: no gliding under them)
-// pushes back softly instead of acting as a wall.
+// pushes back softly instead of acting as a wall, in a narrow band, and the star
+// slides along it. Deliberate glides (a tap, Jump to) follow a planned path
+// around the island and bridge (world/navPath.js) and always finish.
 // Pointer Events only. Nothing is allocated in update().
 import { Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { navDist, navNormal, clampToWater, NAV_MARGIN } from '../world/pond.js';
 import { spawnRipple } from '../world/water.js';
+import { planPath } from '../world/navPath.js';
 
 const MAX_SPEED = 9.5;        // units / second
 const ACCEL = 6.5;            // easing rates (1/s): higher = snappier
 const DECEL = 3.6;
 const ARRIVE_GAIN = 3.2;      // slows down only in the last few units
 const EDGE_MARGIN = NAV_MARGIN; // stay this far inside the shoreline
-const EDGE_ZONE = 3.5;        // push-back ramps up over this distance
+const EDGE_ZONE = 1.6;        // push-back ramps up over this distance (was 3.5: felt like a sticky wall)
+const WAYPOINT_R = 1.6;       // a path's corner counts as passed this close
+const STALL_R = 1.2, STALL_S = 0.35; // stopped this close for this long = arrived
 const RIPPLE_SPACING = 1.6;   // units travelled between ripples
 const MIN_RIPPLE_SPEED = 0.8;
 
@@ -34,6 +39,9 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
   let travelled = 0;
   let speedCap = MAX_SPEED;   // raised for "Jump to" glides
   let onArrive = null;        // called once when a glideTo() target is reached
+  let path = null, pathI = 0;  // waypoints of the current deliberate glide (target = path[pathI])
+  let stallT = 0;
+  let brakeT = 0;              // after a deliberate arrival: settle on the spot (no 2 m coast)
   const keys = { up: false, down: false, left: false, right: false };
 
   const edgeN = { x: 0, z: 0 }; // reused: direction into open water
@@ -95,6 +103,14 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
     return true;
   }
 
+  // A glide to target along a planned path (around the island / bridge if needed).
+  function routeTo() {
+    path = planPath(star.position.x, star.position.z, target.x, target.z);
+    path[path.length - 1].x = target.x; path[path.length - 1].z = target.z;
+    pathI = 0;
+    stallT = 0;
+  }
+
   function onDown(e) {
     if (!star.controlEnabled || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if (e.pointerType === 'touch' && touches > 1) { hasTarget = false; activePointer = null; return; } // two fingers: looking around
@@ -103,10 +119,10 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
     if (interceptTap?.(raycaster.ray)) return;
     activePointer = e.pointerId;
     canvas.setPointerCapture?.(e.pointerId);
-    if (aim(e)) spawnRipple(target.x, target.z, 0.5); // shows where you tapped
+    if (aim(e)) { routeTo(); spawnRipple(target.x, target.z, 0.5); } // shows where you tapped
   }
   function onMove(e) {
-    if (e.pointerId === activePointer) aim(e);
+    if (e.pointerId === activePointer && aim(e)) path = null; // dragging steers straight
   }
   function onUp(e) {
     if (e.pointerId !== activePointer) return;
@@ -137,10 +153,11 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
       } else {
         hasTarget = true;
         speedCap = fast ? MAX_SPEED * 1.8 : MAX_SPEED;
+        routeTo();
       }
     },
 
-    stop() { hasTarget = false; onArrive = null; speedCap = MAX_SPEED; releaseAll(); },
+    stop() { hasTarget = false; path = null; onArrive = null; speedCap = MAX_SPEED; releaseAll(); },
     // True while a glideTo() trip is still under way.
     get gliding() { return hasTarget; },
 
@@ -160,16 +177,26 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
         const lx = ix / len, lz = iz / len;
         desired.set((lx * c - lz * s) * MAX_SPEED, 0, (lx * s + lz * c) * MAX_SPEED);
       } else if (hasTarget) {
-        const dx = target.x - p.x, dz = target.z - p.z;
+        // the next corner of the path, or the target itself
+        while (path && pathI < path.length - 1 &&
+          Math.hypot(path[pathI].x - p.x, path[pathI].z - p.z) < WAYPOINT_R) pathI++;
+        const corner = path && pathI < path.length - 1;
+        const gx = corner ? path[pathI].x : target.x, gz = corner ? path[pathI].z : target.z;
+        const dx = gx - p.x, dz = gz - p.z;
         const d = Math.hypot(dx, dz);
-        if (d < 0.25 && activePointer === null) {
+        // Arrived: on the spot, or held still just short of it (a shore or a
+        // blocker in the way), so a deliberate glide always finishes.
+        if (!corner && d < STALL_R && Math.hypot(vel.x, vel.z) < 0.4) stallT += dt; else stallT = 0;
+        if (!corner && (d < 0.25 || stallT > STALL_S) && activePointer === null) {
           hasTarget = false;
+          path = null;
+          brakeT = 0.8;
           desired.set(0, 0, 0);
           speedCap = MAX_SPEED;
           const cb = onArrive; onArrive = null; cb?.();
         } else {
-          const sp = Math.min(speedCap, d * ARRIVE_GAIN);
-          desired.set((dx / d) * sp, 0, (dz / d) * sp);
+          const sp = corner ? speedCap : Math.min(speedCap, d * ARRIVE_GAIN);
+          desired.set((dx / (d || 1)) * sp, 0, (dz / (d || 1)) * sp);
         }
       } else {
         desired.set(0, 0, 0);
@@ -177,12 +204,17 @@ export function createMovement({ star, camera, canvas, interceptTap = null, view
 
       // 2. Ease toward it (exponential smoothing: frame-rate independent).
       const speeding = desired.lengthSq() > vel.lengthSq();
-      const k = 1 - Math.exp(-(speeding ? ACCEL : DECEL) * dt);
+      // a deliberate glide brakes harder near its end, so it stops where it was sent
+      if (brakeT > 0) brakeT -= dt;
+      const decel = hasTarget || brakeT > 0 ? DECEL * 2.4 : DECEL;
+      const k = 1 - Math.exp(-(speeding ? ACCEL : decel) * dt);
       vel.x += (desired.x - vel.x) * k;
       vel.z += (desired.z - vel.z) * k;
 
-      // 3. Soft shore: a growing inward push near the edge, and outward speed bleeds off.
-      {
+      // 3. Soft shore: a growing inward push near the edge, and outward speed bleeds off
+      // (tangential speed is kept, so the star slides along). Not on a deliberate
+      // glide: its target is already inside the water and the clamp below still holds.
+      if (!hasTarget) {
         const over = EDGE_MARGIN + EDGE_ZONE - navDist(p.x, p.z);
         if (over > 0) {
           navNormal(p.x, p.z, edgeN);

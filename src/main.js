@@ -3,10 +3,10 @@ import { Cache, Color, DefaultLoadingManager, Plane, Raycaster, Vector2, Vector3
 // Keep fetched files: a quality change rebuilds the world without downloading the
 // models again (it re-fetched the 700 KB cherry kit), and repeated textures load once.
 Cache.enabled = true;
-import { loadPortfolio } from './data/source.js';
+import { loadPortfolio, gardenSplit } from './data/source.js';
 
 // { owner, projects }: filled by loadPortfolio() before the garden boots.
-let projects = { owner: null, projects: [] };
+let projects = { owner: null, projects: [], garden: [], more: [] }; // garden: lanterns; more: the rest
 let loadError = null;
 import './style.css';
 import { createRenderer } from './core/renderer.js';
@@ -24,9 +24,12 @@ import { createStar, HOVER_HEIGHT } from './player/star.js';
 import { createLookControls } from './player/lookControls.js';
 import { createMovement } from './player/movement.js';
 import { createFollowCam, BEHIND, ABOVE, LOOK_AHEAD, LOOK_UP } from './player/followCam.js';
-import { SPAWN } from './world/pond.js';
+import { SPAWN, MAX_GARDEN_LANTERNS, setActiveLanternSlots } from './world/pond.js';
+import { VIEW_POINTS } from './world/boatRoute.js';
+import { warmNavGraph } from './world/navPath.js';
 import { createLanterns } from './world/lanterns.js';
-import { openCard, openFinaleCard, openAboutCard, openContactCard, isCardOpen, closeCard } from './ui/cards.js';
+import { openFinaleCard, isCardOpen, closeCard, STATUS_LABEL } from './ui/cards.js';
+import { createInfoPanel } from './ui/infoPanel.js';
 import { createShrine } from './world/shrine.js';
 import { createPier } from './world/pier.js';
 import { createHud } from './ui/hud.js';
@@ -46,6 +49,7 @@ import { showListView } from './ui/listView.js';
 import { el } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { createLoader } from './ui/loader.js';
+import { createContactCta } from './ui/contactCta.js';
 
 // ?perf=1: time each boot stage (console + window.__perf), to find slow starts.
 const PERF = new URLSearchParams(location.search).has('perf');
@@ -174,7 +178,7 @@ function boot() {
   const fx = createStarfallFx(ctx.scene, ctx);
   loop.add((dt) => { heroLotus.update(dt); fx.tick(dt); });
   // --- lanterns + project cards ---
-  const lanterns = createLanterns(ctx.scene, projects.projects, { settings: quality.settings });
+  const lanterns = createLanterns(ctx.scene, projects.garden, { settings: quality.settings });
   perf('star+lanterns');
   // Focus returns here when a card closes; not a Tab stop (steering keys work
   // anywhere), so the first Tab lands on "Skip the game".
@@ -185,21 +189,28 @@ function boot() {
   let hudUi = null;
   let awSound = null; // the opening screen's sound switch (built with the HUD)
   let devNoCards = false;
-  let jumpingToLantern = false; // the last Jump-to went to a lantern (see the zone loop)
+  // The one selection state for cards: a Jump to trip in progress (its destination)
+  // and the card a lantern's ignition will show. A new choice cancels both, so an
+  // old timer or a lantern passed on the way can never open a card later.
+  let jumpDest = null;          // { lantern } or { zone } while Jump to is carrying the star
+  let pendingCard = 0;          // timer: the ignited lantern's card, after its spark
+  function cancelPendingCard() { clearTimeout(pendingCard); pendingCard = 0; }
   let journey = null;           // boat journey prototype (?boat=1)
-  // Any card pauses steering; closing it gives control back.
-  function showDialog(open) {
-    if (isCardOpen()) return;
-    star.controlEnabled = false;
-    movement.stop();
+  // Stage 4: projects, About and Contact show in ONE non-modal panel (ui/infoPanel.js,
+  // created with the HUD): the star and the boat keep their controls, nothing is
+  // dimmed. Only the finale is a centred modal card (cards.js, isCardOpen()).
+  let info = null;
+  function showPanel(key, data) {
+    cancelPendingCard();
+    if (!info || finaleState === 'playing') return; // the finale owns the screen
     hudUi?.closeMenu();
     hudUi?.hideHint();
-    chimes.uiOpen();
-    open({ returnFocus: ctx.canvas, onClose() { star.controlEnabled = true; } });
+    if (info.key !== key || !info.open) chimes.uiOpen();
+    info.show(key, data);
   }
   function showCard(project) {
     if (devNoCards) return;
-    showDialog((o) => openCard(project, o));
+    showPanel(`project:${project.id}`, projectPanel(project));
   }
 
   // --- About (shrine) and Contact (pier) zones ---
@@ -234,6 +245,7 @@ function boot() {
     shown = true;
     perf('first draw');
     drawing = true; // frames are drawn (and new shaders warmed) behind the veil
+    loader?.compiled();
     // The opening starts on the sakura: wait for the trees (at most 8 s more), or it
     // would open on an empty sky and the tree would pop in.
     const treesIn = Promise.race([world?.treesReady ?? Promise.resolve(), new Promise((r) => setTimeout(r, 8000))]);
@@ -293,21 +305,77 @@ function boot() {
   const wishTarget = new Vector3();
   const wishColor = new Color(0xf0b429);
   const zones = [
-    { obj: shrine, open: () => showDialog((o) => openAboutCard(projects.owner, o)) },
+    { obj: shrine, open: () => showPanel('about', aboutPanel()) },
     {
       obj: pier,
-      open: () => showDialog((o) => openContactCard(projects.owner, {
-        ...o,
-        // Purely visual: a wish-lantern rises from the pier lamp. No data collected.
-        onSend() {
-          wishTarget.set(pier.lampPosition.x, pier.lampPosition.y + 80, pier.lampPosition.z - 40);
-          lanterns.launchSpark(pier.lampPosition, wishTarget, wishColor);
-        },
-      })),
+      open: () => showPanel('contact', contactPanel()),
     },
   ];
   for (const z of zones) { z.visited = false; z.inside = false; }
   function openZone(z) { z.visited = true; z.open(); }
+
+  // --- what the info panel shows (all from the published data) ---
+  // Every project in one order: the garden's lanterns, then "More projects".
+  const allProjects = [...lanterns.list.map((l) => l.project), ...projects.more];
+  const realBio = () => (Array.isArray(projects.owner.bio) ? projects.owner.bio : projects.owner.bio ? [projects.owner.bio] : [])
+    .filter((t) => t && !/^TODO/i.test(t));
+  function projectPanel(p) {
+    const i = allProjects.indexOf(p);
+    const li = lanterns.list.findIndex((l) => l.project === p);
+    const links = [];
+    if (p.links?.demo) links.push({ label: 'Live demo', href: p.links.demo, primary: true });
+    if (p.links?.repo) links.push({ label: 'Code', href: p.links.repo, primary: !p.links?.demo });
+    for (const o of p.links?.other || []) if (o?.href && o?.label) links.push({ label: o.label, href: o.href });
+    return {
+      kind: 'project', accent: p.color || 'gold',
+      kicker: [li >= 0 ? `Lantern ${li + 1}` : 'More projects', p.category].filter(Boolean).join(' · '),
+      status: p.status ? { label: STATUS_LABEL[p.status] || p.status, cls: p.status } : null,
+      title: p.title, tagline: p.tagline, image: p.image, desc: p.description,
+      tech: p.tech, links, note: p.note, numeral: String(i + 1).padStart(2, '0'),
+      nav: allProjects.length > 1 ? { pos: i + 1, total: allProjects.length, onPrev: () => stepProject(i, -1), onNext: () => stepProject(i, 1) } : null,
+    };
+  }
+  // Previous / next: show it at once, and travel there like Jump to (same selection state).
+  function stepProject(i, dir) {
+    const n = allProjects.length;
+    const p = allProjects[(i + dir + n) % n];
+    showCard(p);
+    const di = destinations.findIndex((d) => d.lantern?.project === p || d.project === p);
+    if (di >= 0 && !destinations[di].project) hudUi?.jumpTo(di);
+  }
+  function ownerLinks() {
+    const o = projects.owner, links = [];
+    if (o.github) links.push({ label: 'GitHub', href: o.github });
+    if (o.linkedin) links.push({ label: 'LinkedIn', href: o.linkedin });
+    if (o.resume) links.push({ label: 'Résumé', href: o.resume });
+    return links;
+  }
+  function aboutPanel() {
+    const o = projects.owner;
+    return {
+      kind: 'about', accent: 'cyan', kicker: 'About · the Moon Pavilion',
+      title: o.name, tagline: o.tagline, desc: realBio(), note: o.nameMeaning, links: ownerLinks(),
+    };
+  }
+  function contactPanel() {
+    const o = projects.owner;
+    const links = [];
+    if (o.email) {
+      links.push({
+        label: 'Email me', href: `mailto:${o.email}`, external: false, primary: true,
+        // Purely visual: a wish-lantern rises from the pier lamp. No data collected.
+        onClick() {
+          wishTarget.set(pier.lampPosition.x, pier.lampPosition.y + 80, pier.lampPosition.z - 40);
+          lanterns.launchSpark(pier.lampPosition, wishTarget, wishColor);
+        },
+      });
+    }
+    return {
+      kind: 'contact', accent: 'gold', kicker: 'Contact · the Wishing Pier',
+      title: "Let's work together", tagline: 'Roles, projects or a collaboration: the quickest way to reach me is email.',
+      email: o.email, links: [...links, ...ownerLinks()], contactLink: false,
+    };
+  }
   const movement = createMovement({
     star, camera: ctx.camera, canvas: ctx.canvas,
     viewYaw: () => follow?.lookYaw ?? 0, // keys follow the look-around view
@@ -317,7 +385,7 @@ function boot() {
       const l = lanterns.pick(ray);
       if (l) {
         if (l.lit) showCard(l.project);
-        else movement.glideTo(l.x, l.z);
+        else hudUi?.jumpToLantern(l); // like Jump to: only this lantern opens its card
         return true;
       }
       // Shrine / pier: open if close, otherwise glide there and open on arrival.
@@ -325,13 +393,14 @@ function boot() {
         if (!ray.intersectsSphere(z.obj.hit)) continue;
         const d = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z);
         if (d < z.obj.radius * 1.6) openZone(z);
-        else movement.glideTo(z.obj.position.x, z.obj.position.z, { arrive: () => openZone(z) });
+        else hudUi?.jumpToZone(z); // like Jump to: its viewing point, no detours
         return true;
       }
       return false;
     },
   });
   follow = createFollowCam(ctx.camera, star);
+  warmNavGraph(); // Jump to / tap paths around the island (built in idle time)
   if (loader) follow.holdWide(); // wide and pulled back behind the loading screen
   // Look around in free exploration (right-drag, Q / E, two-finger drag).
   const lookCtl = createLookControls({
@@ -353,7 +422,7 @@ function boot() {
   });
 
   // --- constellation: each spark becomes the next star of NAJMA ---
-  const constellation = createConstellation(ctx.scene, projects.projects.length, ctx);
+  const constellation = createConstellation(ctx.scene, projects.garden.length, ctx);
   let sparksLaunched = 0;
   lanterns.setSparkTarget((l, out) => constellation.targetFor(sparksLaunched++, out));
   const total = lanterns.list.length;
@@ -386,7 +455,11 @@ function boot() {
     star.pulse(0.5);
     // Let the ignition and spark play for a moment, then show the card.
     // While sailing, the journey presents the lantern in its own (non-modal) panel.
-    if (!journey?.sailing) setTimeout(() => showCard(project), reducedMotion ? 250 : 900);
+    // During Jump to, only the destination opens its card (on arrival, see onJump);
+    // lanterns passed on the way light up without one.
+    if (journey?.sailing || jumpDest) return;
+    cancelPendingCard();
+    pendingCard = setTimeout(() => { pendingCard = 0; if (!jumpDest && !isCardOpen()) showCard(project); }, reducedMotion ? 250 : 900);
   });
   let finaleState = 'waiting'; // waiting -> pending -> playing -> done
   lanterns.onSparkArrive(() => {
@@ -397,6 +470,7 @@ function boot() {
 
   function replay() {
     closeCard();
+    info?.close();
     lanterns.reset();
     constellation.reset();
     sparksLaunched = 0;
@@ -412,6 +486,7 @@ function boot() {
 
   function startFinale() {
     finaleState = 'playing';
+    info?.close(); // the finale owns the screen
     star.controlEnabled = false;
     movement.stop();
     follow.setTilt(1);
@@ -442,16 +517,17 @@ function boot() {
     shrine.update(dt, t);
     pier.update(dt, t);
     // The finale waits for the last project card to be closed and the lines to finish.
-    if (finaleState === 'pending' && !isCardOpen() && constellation.complete && !journey?.sailing) startFinale(); // after the boat journey
+    if (finaleState === 'pending' && !isCardOpen() && !info?.open && !jumpDest && !pendingCard && constellation.complete && !journey?.sailing) startFinale(); // after the boat journey, once the panel is put away (as the old card had to be closed)
 
     // Zones open by themselves on the first approach only (then: tap / Enter / menu).
+    if (jumpDest && !movement.gliding) jumpDest = null; // the visitor took over mid-trip
     const free = star.controlEnabled && !isCardOpen();
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i];
       const inside = Math.hypot(star.position.x - z.obj.position.x, star.position.z - z.obj.position.z) < z.obj.radius;
       // Not while Jump-to is carrying the star to a lantern: the pavilion lantern
       // sits behind the About zone, which would otherwise stop the trip short.
-      const jumping = jumpingToLantern && movement.gliding;
+      const jumping = !!jumpDest && movement.gliding; // Jump to opens its own destination
       if (free && inside && !z.inside && !z.visited && !jumping) openZone(z);
       z.inside = inside;
     }
@@ -498,8 +574,12 @@ function boot() {
   // --- HTML overlay ---
   const hud = el('div', 'hud');
   const firstName = projects.owner.name.split(' ')[0].toUpperCase();
-  const title = el('div', 'title glass');
-  title.append(el('h1', '', firstName), el('p', '', projects.owner.tagline));
+  // The name card is a real button: it opens About.
+  const title = el('button', 'title glass');
+  title.type = 'button';
+  title.setAttribute('aria-label', `About ${projects.owner.name}`);
+  title.append(el('span', 'title-name', firstName), el('span', 'title-tag', projects.owner.tagline), el('span', 'title-about', 'About'));
+  title.addEventListener('click', () => { zones[0].visited = true; showPanel('about', aboutPanel()); });
 
   // The one non-3D way in: the conventional website (the plain list is kept only as
   // the automatic fallback when WebGL fails or the context is lost).
@@ -507,6 +587,10 @@ function boot() {
   skip.href = `${import.meta.env.BASE_URL}website/`;
   skip.setAttribute('aria-label', 'Open the portfolio website (no 3D)');
   skip.append(el('span', 'label-long', 'Website — no 3D'), el('span', 'label-short', 'Website'));
+  // "Let's work together": always one tap from the email (beside the Website link).
+  const contactCta = createContactCta(projects.owner.email, { onOpen: () => hudUi?.closeMenu() });
+  const topRight = el('div', 'top-right');
+  topRight.append(contactCta.el, skip);
 
   // Brightness: a bare sun icon; tapping it shows the three steps beside it.
   const brightWrap = el('div', 'bright-wrap');
@@ -614,7 +698,23 @@ function boot() {
   const vignette = el('div', 'vignette');
   vignette.setAttribute('aria-hidden', 'true');
   ui.prepend(vignette);
-  hud.append(skip, topLeft, title); // DOM order = Tab order: Skip first
+  hud.append(topRight, topLeft, title); // DOM order = Tab order: Contact, Website first
+  // Escape while roaming minimises the panel (while sailing Escape leaves the boat).
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || journey?.sailing || isCardOpen() || !info?.open) return;
+    if (e.target.closest?.('[role="menu"], .contact-pop, input, textarea')) return;
+    info.minimize();
+  });
+  info = createInfoPanel(hud, {
+    onContact: () => contactCta.open(),
+    // keep what the panel describes in the open part of the screen: desktop aims a
+    // little right (the scene moves left of the panel), portrait a little lower
+    // (the scene rises above the sheet); the boat's own camera ignores this.
+    onChange(cur) {
+      const portrait = viewH > viewW;
+      follow.setPanelOffset(cur ? (portrait ? 0 : 0.2) : 0, cur && portrait ? 6 : 0); // ~9 deg down at the 38 m look distance
+    },
+  });
   ui.append(hud);
 
   // Jump to: shrine, every project (in projects.json order), pier.
@@ -623,36 +723,55 @@ function boot() {
     { kind: 'About', label: 'The Moon Pavilion', zone: zones[0] },
     ...lanterns.list.map((l) => ({ kind: 'Project', label: l.project.title, lantern: l, color: l.project.color || 'gold' })),
     { kind: 'Contact', label: 'Wishing Pier', zone: zones[1] },
+    // Projects without a lantern (not featured, or beyond the garden's spots): their card.
+    ...projects.more.map((p) => ({ kind: 'More projects', label: p.title, project: p, color: p.color || 'gold' })),
   ];
   hudUi = createHud(hud, {
     destinations,
     onJump(d) {
       intro?.skip(); // works even before the intro has finished
       journey?.closeOpening(); // a choice was made: the title moment steps aside
+      cancelPendingCard();
+      if (d.project) { jumpDest = null; showCard(d.project); return; } // no lantern: just its card
       // While sailing, Jump to sails the boat to that stop (the journey keeps going).
+      // A new destination replaces what the panel shows (unless it already shows it,
+      // e.g. the panel's own previous / next arrows).
+      const dKey = d.lantern ? `project:${d.lantern.project.id}` : d.zone === zones[0] ? 'about' : 'contact';
+      if (info && info.key !== dKey) info.close();
       if (journey?.sailing) {
-        closeCard();
+        jumpDest = null;
         if (d.lantern) journey.goToLantern(lanterns.list.indexOf(d.lantern));
         else journey.goToZone(d.zone === zones[0] ? 'about' : 'contact');
         return;
       }
-      closeCard();
-      let arrive;
-      if (d.lantern) {
-        const l = d.lantern;
-        // Stop just short of the lantern, on the camera side (the camera faces -z),
-        // so it floats right ahead in the frame.
-        jumpTarget.set(l.x, 0, l.z + 2.2 * l.scale);
-        jumpingToLantern = true;
-        arrive = () => { if (l.lit) showCard(l.project); }; // unlit ones ignite on arrival
-      } else {
-        jumpingToLantern = false;
-        jumpTarget.copy(d.zone.obj.position);
-        arrive = () => openZone(d.zone);
-      }
+      // The destination's one viewing point (world/boatRoute.js VIEW_POINTS, the same
+      // spot the boat stops at): open water with the lantern / zone in view.
+      const key = d.lantern ? `lantern${lanterns.list.indexOf(d.lantern)}` : d.zone === zones[0] ? 'about' : 'contact';
+      const vp = VIEW_POINTS[key];
+      const dest = { lantern: d.lantern, zone: d.zone };
+      jumpDest = dest;
+      const focus = d.lantern ? d.lantern : d.zone.obj.position;
+      const arrive = () => {
+        if (jumpDest !== dest) return; // a newer choice replaced this trip
+        jumpDest = null;
+        follow.lookToward(focus.x, focus.z); // turn gently to face it
+        if (d.lantern) {
+          const l = d.lantern;
+          const wasLit = l.lit;
+          if (!wasLit) lanterns.igniteIndex(lanterns.list.indexOf(l)); // its spark, chime, progress
+          cancelPendingCard();
+          // a fresh ignition plays for a moment first; an already lit lantern opens at once
+          if (wasLit) showCard(l.project);
+          else pendingCard = setTimeout(() => { pendingCard = 0; if (!jumpDest) showCard(l.project); }, reducedMotion ? 250 : 900);
+        } else openZone(d.zone);
+      };
+      if (vp) jumpTarget.set(vp.x, 0, vp.z);
+      else if (d.lantern) jumpTarget.set(d.lantern.x, 0, d.lantern.z + 2.2 * d.lantern.scale);
+      else jumpTarget.copy(d.zone.obj.position);
       // Reduced motion: jump instantly (no auto-travel animation).
       movement.glideTo(jumpTarget.x, jumpTarget.z, { instant: reducedMotion, fast: true, arrive });
-      ctx.canvas.focus({ preventScroll: true });
+      // focus back to the garden (keys steer), except from the panel's own arrows
+      if (!info?.el.contains(document.activeElement)) ctx.canvas.focus({ preventScroll: true });
     },
   });
   hudUi.setProgress(0, total);
@@ -667,41 +786,16 @@ function boot() {
   journey = createBoatJourney({
     scene: ctx.scene, canvas: ctx.canvas, camera: ctx.camera, star, follow, uiRoot: hud, isCardOpen,
     lanternCount: lanterns.list.length,
-    // What each stop's panel says (all from projects.json).
+    // What each stop shows: the same info panel as everywhere (key + data).
+    info,
     describeStop(st) {
-      const bio = (owner.bio || []).filter((t) => t && !/^TODO/i.test(t));
       if (st.lantern !== undefined) {
         const p = lanterns.list[st.lantern]?.project;
-        if (!p) return { kicker: 'Lantern', title: 'Lantern' };
-        const links = [];
-        if (p.links?.demo) links.push({ label: 'Live demo', href: p.links.demo });
-        if (p.links?.repo) links.push({ label: 'Code', href: p.links.repo });
-        return {
-          kicker: p.category || 'Project', title: p.title, text: p.tagline, desc: p.description, note: p.note,
-          image: p.image, className: `glass-${p.color || 'gold'}`,
-          chips: (p.tech || []).filter((t) => t && t !== 'TODO').slice(0, 5), links,
-          detailsLabel: 'Details', onDetails: () => showCard(p),
-        };
+        if (!p) return { key: `lantern:${st.lantern}`, title: 'Lantern' };
+        return { key: `project:${p.id}`, ...projectPanel(p) };
       }
-      if (st.zone === 'about') {
-        const links = [];
-        if (owner.github) links.push({ label: 'GitHub', href: owner.github });
-        if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
-        if (owner.resume) links.push({ label: 'Résumé', href: owner.resume });
-        return {
-          kicker: 'About · the Moon Pavilion', title: owner.name, text: owner.tagline, desc: bio[0] || owner.nameMeaning,
-          links, detailsLabel: 'About me', onDetails: () => { zones[0].visited = true; showDialog((o) => openAboutCard(owner, o)); },
-        };
-      }
-      const links = [];
-      if (owner.email) links.push({ label: 'Email me', href: `mailto:${owner.email}` });
-      if (owner.github) links.push({ label: 'GitHub', href: owner.github });
-      if (owner.linkedin) links.push({ label: 'LinkedIn', href: owner.linkedin });
-      return {
-        kicker: 'Contact · the Wishing Pier', title: 'Make a wish: say hello', text: owner.email || '',
-        desc: 'Thank you for sailing through the garden.', links,
-        detailsLabel: 'Send a wish', onDetails: () => openZone(zones[1]),
-      };
+      if (st.zone === 'about') return { key: 'about', ...aboutPanel() };
+      return { key: 'contact', ...contactPanel() };
     },
     // The boat glides into a stop: light its lantern (sparks fly to NAJMA).
     onArrive(st) {
@@ -791,6 +885,7 @@ function boot() {
 
   perf('boot end');
   if (PERF) window.__ctx = ctx;
+  if (PERF) window.__sg = { hud: () => hudUi, journey: () => journey, movement, star, lanterns, follow, isCardOpen, intro: () => intro, info: () => info };
   if (PERF) {
     let n = 0, prev = 0;
     loop.add(() => {
@@ -842,7 +937,9 @@ function boot() {
 }
 
 loadPortfolio().then((data) => {
-  projects = { owner: data.owner, projects: data.projects };
+  const split = gardenSplit(data.projects, MAX_GARDEN_LANTERNS);
+  projects = { owner: data.owner, projects: data.projects, ...split };
+  setActiveLanternSlots(split.garden.length); // before the world is built (supports, plants, route)
   loadError = data.error;
   if (!webglAvailable()) {
     showFallback('Your browser can’t show the 3D garden, so here is the plain version.');

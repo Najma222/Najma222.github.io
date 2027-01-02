@@ -83,6 +83,14 @@ Garden materials (moonlit, never black): dark natural wood #3b2a20 (pavilion, br
 pier; no red or vermilion lacquer), weathered granite #8a8f9e, moss #3d5f5a,
 cherry blossom #f3c9d9, lantern / stone-lantern warm light #ffb85c.
 Fonts: Space Grotesk (headings), Inter (body), JetBrains Mono (labels).
+Type system (Stage 6, 2027-01-01): Space Grotesk 500 for headings, titles and action buttons
+(garden Contact / Website / Jump to / Boat too); Inter 400 for reading text; JetBrains Mono
+only for metadata, technical labels and counters. Nothing under 11 px. Info panel: title
+26 / 23 px, tagline 16 px, body 15 px / 1.6, labels 11-12 px. Loaded weights: Space Grotesk
+400 + 500, Inter 400 + 500, JetBrains Mono 400 + 500 (no 300 / 600 / 700 in CSS).
+Non-blocking Google Fonts + metric-matched local fallbacks ('Inter Fallback', 'Space
+Grotesk Fallback', 'JetBrains Mono Fallback' @font-face in style.css / website.css / the
+inline style of index.html), so text does not shift when the fonts arrive.
 Glass cards: dark translucent bg, 1px cyan/gold border, backdrop-filter blur.
 
 ## Garden design (Japanese moonlit garden)
@@ -93,6 +101,15 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   camera always faces -z, toward the moon.
 - Lanterns: composed slots in projects.json order across foreground, middle distance
   and background, all six visible from the desktop start view. Tier sets size only.
+  Up to 9 (owner 2026-12-29): the garden gets the FEATURED projects (all projects while
+  none is featured), at most MAX_GARDEN_LANTERNS = 9 (pond.js LANTERN_SLOTS: six
+  composed + east of the moon path, north-west bay, north shore); the rest are listed
+  under "More projects" in Jump to (card only; the list and /website/ show all).
+  source.js gardenSplit; pond.js setActiveLanternSlots keeps blockers, lotus and plants
+  clear only of the slots in use; the boat route adds its east detour / north loop
+  stops only when those lanterns exist (boatRoute.js routeFor). Water light slots:
+  MAX_LANTERN_LIGHTS = 12 (9 lanterns + shoji + 2 stone lanterns). Dev only:
+  ?lanterns=N pads the projects with copies to test.
   Every lantern HANGS (as the model was designed) and stays still: from dark cedar
   arms (beside the low zigzag plank bridge, on a stepping stone, on the east bank),
   from a frame on the west-bank deck, and under the pavilion's front eave.
@@ -210,6 +227,39 @@ Cinematic, peaceful, warm and magical; deep indigo night sky that is never black
   defaults.
 - Timelines advance by real frame time capped at 0.25 s (slow phones
   stay on schedule; a warm-up stall pauses rather than skips); low tier runs 1.3x.
+- Jump to / taps (2026-12-31): every lantern, About and Contact has ONE viewing point,
+  boatRoute.js VIEW_POINTS (the boat's own stop spots); Jump to glides there along a
+  path planned around the island / bridge (world/navPath.js, graph built in idle time),
+  always finishes (arrived on the spot or held still just short), turns the view part
+  way toward the target (followCam.lookToward) and then shows the card. Tapping an
+  unlit lantern or a zone travels the same way. One selection state in main.js
+  (jumpDest + one pending-card timer): a new choice cancels the old, lanterns passed
+  on the way light up without a card. Soft shore push-back is a narrow band (1.6 m)
+  and only for keys / coasting; deliberate glides rely on the hard clamp. Lantern
+  ignite radius also covers the nearest spot a tap can reach (the west-bank deck).
+- Info panel (Stage 4, 2027-01-01; ui/infoPanel.js): projects, About and Contact show in
+  ONE non-modal panel, roaming and sailing alike (the boat's stop panel is the same one).
+  Desktop: docked right (~360 px), sized to its content, the follow cam aims a little right
+  so the scene clears it. Phones (<= 700 px): a bottom sheet (~46% tall; the handle or
+  "Read more" expands it), the view tilts down so the lantern sits above it; Jump to, the
+  Boat button (stacked above it) and a compact "NAJMA · About" chip ride above the sheet
+  (tucked away only while it is expanded); a real image becomes a thumbnail until expanded.
+  Short landscape (height <= 500): the docked panel leaves the right Boat / Jump column
+  free. Desktop: the panel ends above the Boat button. Passing a lantern while exploring
+  switches the panel to it (owner-approved). Never dims the garden
+  or takes the star / boat controls (isCardOpen() is only the finale). Minimise / Escape
+  -> a pill with the title; previous / next arrows travel like Jump to. The NAJMA name
+  card is a button that opens About. Only the finale stays a centred modal; it waits until
+  the panel is put away and no trip is running.
+- Contact (2026-12-31): "Let's work together" (ui/contactCta.js) top right beside the
+  Website link, a non-modal popover with the email, Email me (mailto) and Copy email.
+  Copy email everywhere (popover, info panel, /website/) = ui/copyEmail.js: "Copied" only when
+  the browser really copied; otherwise the address is selected with a manual-copy hint.
+  /website/ Contact (Stage 5, 2027-01-01): "Let's work together", the address large and
+  selectable, Email me + Copy email, GitHub / LinkedIn in an "Elsewhere" column. Status
+  "Code available" only when a repo link exists (else "Repo only", as in the garden);
+  project notes show on entries; projects without an image get a small star-chart plate
+  with their number (featured entries and the dialog), never filler art.
 - Boat keys: Arrow Up / PageDown / Space next, Arrow Down / PageUp back, Escape
   leave; WASD / Arrow Left / Right leave and roam.
 - Click / tap the boat while exploring = board it and sail on from the next stop
@@ -304,6 +354,18 @@ src/
                        (renderer.warmup, sliced; Firefox has no parallel compile); models
                        arriving later are warmed before their first frame; hidden ones in
                        idle time. Recovery line (list) after 8 s; drawn regardless at 12 s.
+                       Waiting screen (2026-12-31, index.html .ld-wait; MINIMAL by the
+                       owner: dark ink-blue night, a faint moon glow, no illustration or
+                       big title): one small bar + stage line at the bottom with real
+                       progress (shaders, then models), a note after 5 s; an inline
+                       watchdog shows a quiet failure line (Try again = reload, Explore
+                       the website) when nothing has progressed for 30 s (stage change
+                       or finished download) or the app script fails; progress that
+                       resumes clears it. The title itself still waits for the intro.
+                       Title screen (Stage 3): ONE column low on the left (identity,
+                       title on one line on desktop, description, Enter the Garden +
+                       Explore the Website, then "or roam the garden freely" · scroll
+                       cue); phones: full-width stacked buttons below 420 px.
                        No debug HUD. ?perf=1 logs boot timings.
   world/boatRoute.js   the route + stops (checked against obstacles)
   admin/index.html + src/admin/  private /admin/ dashboard (talks to /api/); built

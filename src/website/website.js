@@ -11,15 +11,20 @@
 import './website.css';
 import { loadPortfolio, toOwner, mergeContent } from '../data/source.js';
 import { icon } from '../ui/icons.js';
+import { bindCopy } from '../ui/copyEmail.js';
 
 const BASE = import.meta.env.BASE_URL;
-const STATUS = { live: 'Live', 'repo-only': 'Code available', 'in-progress': 'In progress', planned: 'Planned' };
+const STATUS = { live: 'Live', 'repo-only': 'Repo only', 'in-progress': 'In progress', planned: 'Planned' };
+// Honest status: "Code available" only when the code is actually linked (the garden's
+// cards use the same 'Repo only' wording otherwise).
+const statusOf = (p) => (p.status === 'repo-only' && safeUrl(p.links?.repo) ? 'Code available' : STATUS[p.status] || p.status);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const real = (t) => typeof t === 'string' && t.trim() && !/^TODO/i.test(t.trim());
 const paras = (v) => String(v || '').split(/\n\s*\n/).map((t) => t.trim()).filter(real);
 const safeUrl = (u) => (typeof u === 'string' && /^(https:\/\/|mailto:)/.test(u) ? u : null);
 const safeImg = (u) => (typeof u === 'string' && /^https:\/\//.test(u) ? u : null);
 const SVG = 'http://www.w3.org/2000/svg';
+const NUMS = new Map(); // project id -> its number on the page
 
 // ---------- DOM helpers (text is always text) ----------
 function h(tag, attrs = {}, ...kids) {
@@ -167,7 +172,11 @@ function nav(T, owner, sections) {
     h('nav', { 'aria-label': 'Sections' }, toggle, menu));
   function close() { bar.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }
   toggle.addEventListener('click', () => { const o = !bar.classList.contains('open'); bar.classList.toggle('open', o); toggle.setAttribute('aria-expanded', String(o)); });
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !bar.classList.contains('open')) return;
+    close();
+    if (bar.contains(document.activeElement)) toggle.focus();
+  });
   addEventListener('scroll', () => bar.classList.toggle('scrolled', scrollY > 24), { passive: true });
   return bar;
 }
@@ -243,7 +252,7 @@ function skills(T, content, projects, num) {
 
 function metaLine(p) {
   const dates = p.startedOn ? `${fmtDate(p.startedOn)}${p.endedOn ? ` – ${fmtDate(p.endedOn)}` : ''}` : '';
-  return [p.category, STATUS[p.status] || p.status, dates].filter(real);
+  return [p.category, statusOf(p), dates].filter(real);
 }
 function projectLinks(p, cls = 'plinks') {
   const L = p.links || {};
@@ -251,34 +260,50 @@ function projectLinks(p, cls = 'plinks') {
   return items.length ? h('p', { class: cls }, items) : null;
 }
 
+// The designed stand-in for a project without a real image: a small star-chart plate
+// (the hero chart's rings and ticks) with the project's number in its own colour.
+function plate(n) {
+  const W = 100, C = 50, R = 44;
+  const svg = s('svg', { viewBox: `0 0 ${W} ${W}`, class: 'plate-svg', focusable: 'false' });
+  svg.append(s('circle', { cx: C, cy: C, r: R, class: 'pl-ring' }), s('circle', { cx: C, cy: C, r: R * 0.7, class: 'pl-ring in' }));
+  for (let d = 0; d < 360; d += 15) {
+    const a = (d * Math.PI) / 180, long = d % 90 === 0, r1 = R + (long ? 5 : 2.5);
+    svg.append(s('line', { class: long ? 'pl-tick long' : 'pl-tick', x1: (C + Math.cos(a) * R).toFixed(1), y1: (C + Math.sin(a) * R).toFixed(1), x2: (C + Math.cos(a) * r1).toFixed(1), y2: (C + Math.sin(a) * r1).toFixed(1) }));
+  }
+  const a = ((Number(n) || 1) * 67 - 90) * (Math.PI / 180); // each project's star sits at its own place on the ring
+  svg.append(s('circle', { class: 'pl-star', cx: (C + Math.cos(a) * R).toFixed(1), cy: (C + Math.sin(a) * R).toFixed(1), r: 2.6 }));
+  return h('span', { class: 'plate' }, svg, h('span', { class: 'plate-num' }, n));
+}
+
 // A featured project: a large, text-led entry (with its image only if it has one).
 function featureEntry(p, n, openDetail) {
   const tech = (p.tech || []).filter(real);
   const img = safeImg(p.image);
   return h('article', { class: `feature accent-${p.color || 'gold'} ${img ? 'has-img' : ''} reveal`, id: `project-${p.id}`, 'aria-labelledby': `p-${p.id}-t` },
-    h('p', { class: 'feature-num', 'aria-hidden': 'true' }, n),
+    img ? h('p', { class: 'feature-num', 'aria-hidden': 'true' }, n) : h('div', { class: 'feature-num has-plate', 'aria-hidden': 'true' }, plate(n)),
     h('div', { class: 'feature-main' },
       h('p', { class: 'meta' }, metaLine(p).map((m) => h('span', {}, m)), p.draft ? h('span', { class: 'draft' }, 'Draft') : null),
-      h('h3', { id: `p-${p.id}-t`, class: 'feature-title' }, h('button', { type: 'button', class: 'title-btn', onclick: () => openDetail(p) }, p.title)),
-      real(p.tagline) ? h('p', { class: 'feature-tag' }, p.tagline) : null),
+      h('h3', { id: `p-${p.id}-t`, class: 'feature-title' }, h('button', { type: 'button', class: 'title-btn', onclick: () => openDetail(p, n) }, p.title)),
+      real(p.tagline) ? h('p', { class: 'feature-tag' }, p.tagline) : null,
+      real(p.note) ? h('p', { class: 'feature-note' }, p.note) : null),
     h('div', { class: 'feature-side' },
       real(p.description) ? h('p', { class: 'feature-desc' }, p.description) : null,
       tech.length ? h('ul', { class: 'tech', 'aria-label': 'Technologies' }, tech.map((t) => h('li', {}, t))) : null,
       h('div', { class: 'feature-actions' },
-        h('button', { class: 'plink more', type: 'button', onclick: () => openDetail(p) }, 'Read more', h('span', { class: 'sr-only' }, ` about ${p.title}`), icon('right', 'more-arrow')),
+        h('button', { class: 'plink more', type: 'button', onclick: () => openDetail(p, n) }, 'Read more', h('span', { class: 'sr-only' }, ` about ${p.title}`), icon('right', 'more-arrow')),
         projectLinks(p, 'plinks inline'))),
-    img ? h('button', { class: 'feature-media', type: 'button', onclick: () => openDetail(p), 'aria-label': `Open ${p.title}` }, h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' })) : null);
+    img ? h('button', { class: 'feature-media', type: 'button', onclick: () => openDetail(p, n), 'aria-label': `Open ${p.title}` }, h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async' })) : null);
 }
 
 // The rest: an index of rows; each row opens the project.
 function indexRow(p, n, openDetail) {
   const tech = (p.tech || []).filter(real);
   return h('li', { class: `row accent-${p.color || 'gold'} reveal`, id: `project-${p.id}` },
-    h('button', { type: 'button', class: 'row-btn', onclick: () => openDetail(p) },
+    h('button', { type: 'button', class: 'row-btn', onclick: () => openDetail(p, n) },
       h('span', { class: 'row-num', 'aria-hidden': 'true' }, n),
       h('span', { class: 'row-title' }, p.title, p.draft ? h('span', { class: 'draft' }, 'Draft') : null),
       h('span', { class: 'row-tag' }, real(p.tagline) ? p.tagline : ''),
-      h('span', { class: 'row-meta' }, [STATUS[p.status] || p.status, tech[0]].filter(real).join(' · ')),
+      h('span', { class: 'row-meta' }, [statusOf(p), tech[0]].filter(real).join(' · '), real(p.note) ? h('span', { class: 'row-note' }, p.note) : null),
       icon('right', 'row-arrow')));
 }
 
@@ -288,6 +313,7 @@ function work(T, projects, openDetail, num) {
   let feat = projects.filter(isFeat);
   if (!feat.length) feat = projects.slice(0, Math.min(3, projects.length));
   const rest = projects.filter((p) => !feat.includes(p));
+  [...feat, ...rest].forEach((p, i) => NUMS.set(p.id, String(i + 1).padStart(2, '0')));
   const lead = real(T.workIntro) ? T.workIntro : `${projects.length} ${projects.length === 1 ? 'project' : 'projects'} · ${feat.length} featured`;
   return section('work', num, T.workHeading, lead,
     h('div', { class: 'features' }, feat.map((p, i) => featureEntry(p, String(i + 1).padStart(2, '0'), openDetail))),
@@ -314,26 +340,36 @@ function contact(T, owner, content, num) {
   const c = content.contact || {};
   const socials = (content.socials || []).filter((x) => real(x.label) && safeUrl(x.url));
   const cta = safeUrl(c.ctaHref);
+  const email = owner.email;
+  let reach = null;
+  if (email) {
+    // The address is plain, selectable text (one click selects all of it); Email me is
+    // the mailto: link and Copy email copies it, with honest feedback.
+    const at = email.indexOf('@');
+    const addr = h('p', { class: 'contact-addr', id: 'contact-addr' },
+      ...(at > 0 ? [h('span', { class: 'mail-part' }, email.slice(0, at)), h('wbr'), h('span', { class: 'mail-part' }, email.slice(at))] : [email]));
+    addr.style.setProperty('--chars', String(Math.max(14, email.length + 1)));
+    const label = h('span', {}, 'Copy email');
+    const copy = h('button', { class: 'btn btn-ghost contact-copy', type: 'button', 'aria-describedby': 'contact-addr' }, icon('copy'), label);
+    const note = h('p', { class: 'contact-note', role: 'status', 'aria-live': 'polite' });
+    bindCopy(copy, { email, label, note, addr });
+    reach = [addr,
+      h('div', { class: 'contact-acts' },
+        h('a', { class: 'btn btn-primary', href: `mailto:${email}` }, icon('mail'), 'Email me'),
+        copy),
+      note];
+  }
   return h('section', { class: 'sec sec-contact', id: 'contact', 'aria-labelledby': 'contact-title' },
     h('div', { class: 'contact-inner reveal' },
-      h('p', { class: 'sec-num', 'aria-hidden': 'true' }, num),
-      h('h2', { id: 'contact-title' }, T.contactHeading),
-      h('p', { class: 'contact-text' }, real(c.message) ? c.message : T.contactText),
-      owner.email ? mailLink(owner.email) : null,
-      h('div', { class: 'contact-row' },
-        cta ? ext(real(c.ctaLabel) ? c.ctaLabel : 'Get in touch', cta, 'btn btn-primary') : null,
-        socials.length ? h('ul', { class: 'socials' }, socials.map((x) => h('li', {}, ext(x.label, x.url, 'social')))) : null)));
-}
-
-// The address never breaks inside a word: it is sized to fit the line (--chars), and
-// a very long one may only wrap before the "@".
-function mailLink(email) {
-  const at = email.indexOf('@');
-  const parts = at > 0 ? [h('span', { class: 'mail-part' }, email.slice(0, at)), h('wbr'), h('span', { class: 'mail-part' }, email.slice(at))]
-    : [h('span', { class: 'mail-part' }, email)];
-  const a = h('a', { class: 'contact-mail', href: `mailto:${email}` }, ...parts, icon('external', 'mail-arrow'));
-  a.style.setProperty('--chars', String(Math.max(12, email.length + 1)));
-  return a;
+      h('div', { class: 'contact-main' },
+        h('p', { class: 'sec-num', 'aria-hidden': 'true' }, num),
+        h('h2', { id: 'contact-title' }, T.contactHeading),
+        h('p', { class: 'contact-text' }, real(c.message) ? c.message : T.contactText),
+        reach,
+        cta ? h('p', { class: 'contact-cta' }, ext(real(c.ctaLabel) ? c.ctaLabel : 'Get in touch', cta, 'btn btn-ghost small')) : null),
+      socials.length ? h('aside', { class: 'contact-side', 'aria-label': 'Elsewhere' },
+        h('h3', {}, 'Elsewhere'),
+        h('ul', { class: 'socials' }, socials.map((x) => h('li', {}, ext(x.label, x.url, 'social'))))) : null));
 }
 
 function footer(T, owner) {
@@ -350,7 +386,7 @@ function detailDialog() {
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // backdrop
   dlg.addEventListener('close', () => { document.documentElement.classList.remove('dlg-open'); lastFocus?.focus?.(); if (location.hash.startsWith('#project-')) history.replaceState(null, '', location.pathname + location.search); });
   document.body.append(dlg);
-  return function open(p) {
+  return function open(p, n) {
     lastFocus = document.activeElement;
     const imgs = [safeImg(p.image), ...(p.gallery || []).map(safeImg)].filter(Boolean);
     let at = 0;
@@ -368,7 +404,7 @@ function detailDialog() {
     const tech = (p.tech || []).filter(real);
     const meta = metaLine(p);
     const yr = yearOf(p);
-    const status = STATUS[p.status] || p.status;
+    const status = statusOf(p);
     dlg.replaceChildren(h('div', { class: `d-wrap accent-${p.color || 'gold'} ${imgs.length ? 'has-img' : ''}` },
       h('button', { class: 'd-close', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close')),
       h('header', { class: 'd-head' },
@@ -382,6 +418,7 @@ function detailDialog() {
           ...long.map((t) => h('p', {}, t)),
           real(p.note) ? h('p', { class: 'note' }, p.note) : null),
         h('aside', { class: 'd-side' },
+          !imgs.length && n ? h('div', { class: 'd-plate', 'aria-hidden': 'true' }, plate(n)) : null,
           tech.length ? h('div', {}, h('h3', {}, 'Technologies'), h('ul', { class: 'tech' }, tech.map((t) => h('li', {}, t)))) : null,
           real(status) ? h('div', {}, h('h3', {}, 'Status'), h('p', {}, status)) : null,
           meta.length > 2 ? h('div', {}, h('h3', {}, 'When'), h('p', {}, meta[2])) : (yr ? h('div', {}, h('h3', {}, 'Year'), h('p', {}, yr)) : null),
@@ -393,6 +430,23 @@ function detailDialog() {
     dlg.querySelector('.d-close').focus();
     history.replaceState(null, '', `#project-${p.id}`);
   };
+}
+
+// ---------- the nav marks the section being read (aria-current) ----------
+function trackSection(root) {
+  const links = new Map([...root.querySelectorAll('.nav-links a[href^="#"]')].map((a) => [a.getAttribute('href').slice(1), a]));
+  const secs = [...links.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+  if (!secs.length || !('IntersectionObserver' in window)) return;
+  const seen = new Set();
+  const mark = () => {
+    const cur = secs.filter((x) => seen.has(x.id)).pop();
+    for (const [id, a] of links) { if (cur && id === cur.id) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); }
+  };
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id);
+    mark();
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  secs.forEach((x) => io.observe(x));
 }
 
 // ---------- motion: a quiet reveal on scroll (off for reduced motion) ----------
@@ -445,7 +499,7 @@ loadPortfolio().then(({ owner: o, projects: ps, content: c }) => {
     gardenLinkLabel: pick(S.gardenLinkLabel, 'Enter the 3D garden'),
     navAbout: pick(S.navAbout, 'About'), navSkills: pick(S.navSkills, 'Skills'), navWork: pick(S.navWork, 'Work'), navContact: pick(S.navContact, 'Contact'),
     aboutHeading: pick(S.aboutHeading, 'About'), skillsHeading: pick(S.skillsHeading, 'Skills & tools'), workHeading: pick(S.workHeading, 'Selected work'),
-    experienceHeading: pick(S.experienceHeading, 'Experience & education'), contactHeading: pick(S.contactHeading, 'Let’s talk'),
+    experienceHeading: pick(S.experienceHeading, 'Experience & education'), contactHeading: pick(S.contactHeading, 'Let’s work together'),
     workIntro: S.workIntro,
     contactText: pick(S.contactText, 'Have a project, a role or an idea? I’d love to hear about it.'),
     footerText: S.footerText,
@@ -473,9 +527,10 @@ loadPortfolio().then(({ owner: o, projects: ps, content: c }) => {
   const navItems = parts.filter(([id]) => id !== 'journey').map(([id, label]) => [`#${id}`, label]);
   root.append(nav(T, owner, navItems), main, footer(T, owner));
   starfield(root.querySelector('canvas.stars'));
+  trackSection(root);
   motion();
   // deep link: /website/#project-<id> opens that project
   const m = location.hash.match(/^#project-(.+)$/);
   const target = m && projects.find((p) => p.id === decodeURIComponent(m[1]));
-  if (target) openDetail(target);
+  if (target) openDetail(target, NUMS.get(target.id));
 });

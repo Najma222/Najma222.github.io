@@ -23,9 +23,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- Fonts never block the first paint: system fonts until they arrive. -->
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" />
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
-    <noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" /></noscript>
+    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500&family=Inter:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" /></noscript>
     <!-- The garden's models start downloading with the page, in parallel with the scripts. -->
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/lantern_v2.glb" />
     <link rel="preload" as="fetch" crossorigin="anonymous" href="%BASE_URL%models/garden/garden_kit.glb" />
@@ -39,16 +39,20 @@
          stands in (#loader .ld-veil), then it fades and only a soft shade for the text
          stays. Title, one line about the garden, a quiet loading line, two choices. -->
     <style>
+@font-face{ font-family:'Inter Fallback'; src:local('Arial'); size-adjust:106.4%; ascent-override:91.2%; descent-override:22.6%; line-gap-override:0%; }
+@font-face{ font-family:'Space Grotesk Fallback'; src:local('Arial'); size-adjust:108%; ascent-override:90.8%; descent-override:26.9%; line-gap-override:0%; }
+@font-face{ font-family:'JetBrains Mono Fallback'; src:local('Courier New'); size-adjust:100%; ascent-override:102%; descent-override:30%; line-gap-override:0%; }
+
       html,body{ margin:0; background:#0b1431; }
       #loader{ position:fixed; inset:0; z-index:50; color:#f5f5fa; overflow:hidden;
-        font-family:Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-family:Inter,'Inter Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
         --safe-b:env(safe-area-inset-bottom,0px); --safe-l:env(safe-area-inset-left,0px); --safe-r:env(safe-area-inset-right,0px);
         touch-action:none; user-select:none; -webkit-user-select:none; }
       /* Before the first frame: a moonlit night sky (never a black screen). */
       #loader .ld-veil{ position:absolute; inset:0; transition:opacity 1.4s ease;
         background:
-          radial-gradient(circle at 66% 18%, rgba(236,240,255,.55) 0, rgba(190,200,255,.18) 3.2%, rgba(120,140,230,.08) 9%, transparent 22%),
-          linear-gradient(180deg, #121c42 0%, #1d2a5e 38%, #2c2f6a 52%, #0b1430 53%, #070d22 100%); }
+          radial-gradient(circle at 66% 20%, rgba(220,228,255,.16) 0, rgba(170,185,255,.06) 6%, transparent 24%),
+          linear-gradient(180deg, #0b1230 0%, #0a1029 55%, #060a1c 100%); }
       #loader.scene .ld-veil{ opacity:0; }
       /* Readability: a soft shade behind the text only (bottom-left), the moon and
          pavilion stay clear. */
@@ -58,14 +62,14 @@
       #loader .ld-panel{ position:absolute; left:calc(clamp(20px,4.5vw,64px) + var(--safe-l));
         bottom:calc(clamp(20px,6vh,64px) + var(--safe-b)); max-width:min(500px, calc(100vw - 40px));
         transition:opacity .8s ease, transform .9s cubic-bezier(.65,0,.35,1); }
-      #loader .loader-kicker{ margin:0 0 10px; font:500 11px/1.2 'JetBrains Mono', ui-monospace, monospace;
+      #loader .loader-kicker{ margin:0 0 10px; font:500 11px/1.2 'JetBrains Mono','JetBrains Mono Fallback', ui-monospace, monospace;
         letter-spacing:.22em; text-transform:uppercase; color:#ffcf8a; }
-      #loader .loader-name{ margin:0; font:600 clamp(34px,5.4vw,64px)/1.04 'Space Grotesk', Inter, system-ui, sans-serif;
+      #loader .loader-name{ margin:0; font:500 clamp(34px,5.4vw,64px)/1.04 'Space Grotesk','Space Grotesk Fallback', Inter,'Inter Fallback', system-ui, sans-serif;
         letter-spacing:-.01em; text-shadow:0 2px 24px rgba(0,0,0,.55); }
       #loader .loader-tag{ margin:10px 0 0; font-size:clamp(14px,1.5vw,16px); color:#d5d8e6; line-height:1.45; }
       #loader .ld-intro{ margin:14px 0 0; font-size:clamp(14px,1.4vw,16px); color:#c3c7d8; line-height:1.5; max-width:440px; }
       #loader .ld-status{ display:flex; align-items:center; gap:12px; margin-top:22px; min-height:20px;
-        font:12px/1.2 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.06em; color:#c3c7d8; }
+        font:12px/1.2 'JetBrains Mono','JetBrains Mono Fallback', ui-monospace, monospace; letter-spacing:.06em; color:#c3c7d8; }
       #loader .ld-status[hidden]{ display:none; }
       #loader .ld-bar{ position:relative; width:120px; height:2px; border-radius:2px; background:rgba(245,245,250,.18); overflow:hidden; flex:none; }
       #loader .ld-bar i{ position:absolute; inset:0; transform-origin:0 50%; transform:scaleX(0);
@@ -85,14 +89,14 @@
       #loader.ready .opening-cue{ animation:ldIn .8s ease 1.7s both; }
       #loader.shown .loader-tag, #loader.shown .ld-intro, #loader.shown .loader-actions, #loader.shown .opening-cue{ animation-delay:0s !important; animation-duration:.2s !important; }
       #loader .ld-enter, #loader .ld-free{ min-height:48px; padding:12px 22px; border-radius:999px; cursor:pointer;
-        font:500 15px/1 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing:.02em; }
+        font:500 15px/1 'Space Grotesk','Space Grotesk Fallback', Inter,'Inter Fallback', system-ui, sans-serif; letter-spacing:.02em; }
       #loader .ld-enter{ border:1px solid rgba(255,207,138,.9); color:#1a1205;
         background:linear-gradient(180deg,#ffd699,#ffb85c); box-shadow:0 6px 28px rgba(255,170,80,.35); }
       #loader .ld-enter:hover{ box-shadow:0 6px 34px rgba(255,170,80,.6); }
       #loader .ld-free{ border:1px solid rgba(245,245,250,.45); color:#f5f5fa; background:rgba(8,10,28,.45); }
       #loader .ld-free:hover{ border-color:#ffcf8a; color:#ffcf8a; }
       #loader .ld-enter:focus-visible, #loader .ld-free:focus-visible, #loader .ld-recover .ld-list:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
-      #loader .opening-cue{ margin:14px 0 0; font:12px 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.12em; color:#ffcf8a; opacity:.85; }
+      #loader .opening-cue{ margin:14px 0 0; font:12px 'JetBrains Mono','JetBrains Mono Fallback', ui-monospace, monospace; letter-spacing:.12em; color:#ffcf8a; opacity:.85; }
       #loader .opening-cue[hidden]{ display:none; }
       #loader .ld-recover{ margin:16px 0 0; font-size:14px; color:#d5d8e6; }
       #loader .ld-recover[hidden]{ display:none; }
@@ -102,7 +106,7 @@
       @keyframes ldIn{ from{ opacity:0; transform:translateY(8px); } to{ opacity:1; transform:none; } }
       #loader a.ld-free{ display:inline-flex; align-items:center; justify-content:center; text-decoration:none; box-sizing:border-box; }
       #loader .ld-roam{ min-height:44px; padding:10px 12px; border:0; background:none; cursor:pointer; color:#c3c7d8;
-        font:400 14px/1 Inter, system-ui, sans-serif; text-decoration:underline; text-underline-offset:4px; text-decoration-color:rgba(255,207,138,.5); }
+        font:400 14px/1 Inter,'Inter Fallback', system-ui, sans-serif; text-decoration:underline; text-underline-offset:4px; text-decoration-color:rgba(255,207,138,.5); }
       #loader .ld-roam:hover{ color:#ffcf8a; }
       #loader .ld-roam:focus-visible, #loader a.ld-free:focus-visible, #loader .aw-skip:focus-visible, #loader .aw-sound:focus-visible, #loader .aw-site:focus-visible, #loader .aw-cue:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
       /* The Awakening (ui/awakening.js): only the lotus, a quiet invitation and Skip.
@@ -111,7 +115,7 @@
       #loader > .aw-keep{ position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); left:calc(12px + var(--safe-l)); z-index:3; }
       #loader .aw-bar{ position:absolute; top:calc(12px + env(safe-area-inset-top,0px)); left:calc(12px + var(--safe-l)); display:flex; flex-wrap:wrap; gap:8px; max-width:calc(100vw - 150px); }
       #loader .aw-skip, #loader .aw-site, #loader .aw-sound{ min-height:44px; padding:10px 16px; border-radius:999px; cursor:pointer; box-sizing:border-box;
-        display:inline-flex; align-items:center; font:500 13px/1 'Space Grotesk', Inter, system-ui, sans-serif; letter-spacing:.04em;
+        display:inline-flex; align-items:center; font:500 13px/1 'Space Grotesk','Space Grotesk Fallback', Inter,'Inter Fallback', system-ui, sans-serif; letter-spacing:.04em;
         color:#f5f5fa; background:rgba(8,10,28,.42); border:1px solid rgba(245,245,250,.35); text-decoration:none;
         text-shadow:0 1px 8px rgba(0,0,0,.6); }
       #loader .aw-sound{ display:inline-flex; align-items:center; gap:7px; }
@@ -119,7 +123,7 @@
       #loader .aw-skip:hover, #loader .aw-site:hover, #loader .aw-sound:hover{ border-color:#ffcf8a; color:#ffcf8a; }
       #loader .aw-cue{ position:absolute; left:50%; bottom:calc(clamp(28px,9vh,90px) + var(--safe-b)); transform:translateX(-50%);
         display:flex; flex-direction:column; align-items:center; gap:14px; padding:10px 18px; border:0; background:none; cursor:pointer;
-        color:#ffe7c2; font:400 13px/1.3 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.16em; text-transform:uppercase;
+        color:#ffe7c2; font:400 13px/1.3 'JetBrains Mono','JetBrains Mono Fallback', ui-monospace, monospace; letter-spacing:.16em; text-transform:uppercase;
         text-shadow:0 1px 10px rgba(0,0,0,.8); opacity:0; transition:opacity 1.2s ease; }
       #loader.aw-cue-on .aw-cue{ opacity:.95; }
       #loader.aw-playing .aw-cue{ opacity:0; pointer-events:none; transition-duration:.5s; }
@@ -176,7 +180,7 @@
          the pavilion and lanterns stay in view above the text. */
       @media (max-width:700px) and (max-height:700px){
         #loader .ld-intro{ display:none; }
-        #loader .loader-kicker{ font-size:10px; letter-spacing:.14em; margin-bottom:6px; }
+        #loader .loader-kicker{ font-size:11px; letter-spacing:.11em; margin-bottom:6px; }
         #loader .loader-name{ font-size:30px; }
         #loader .loader-actions{ margin-top:16px; }
       }
@@ -189,6 +193,90 @@
         #loader .loader-actions{ margin-top:14px; }
         #loader .ld-enter, #loader .ld-free{ min-height:44px; padding:10px 18px; }
       }
+      /* Loading (2026-12-31, minimal by the owner's choice): the dark night and one quiet
+         line at the bottom: a small bar with REAL progress (shaders, then models) and
+         its stage; a short note when it is slow; a failure line with Try again and the
+         website. It gives way to the intro once the garden is drawn (.scene). */
+      #loader .ld-wait{ position:absolute; left:50%; bottom:calc(clamp(28px,7vh,64px) + var(--safe-b)); transform:translateX(-50%);
+        width:min(440px, calc(100vw - 40px)); display:flex; flex-direction:column; align-items:center; text-align:center; transition:opacity .9s ease; }
+      #loader.scene .ld-wait{ opacity:0; pointer-events:none; }
+      #loader .ld-wait .ld-status{ justify-content:center; margin:0; color:#aeb3c7; }
+      #loader .ld-wait .ld-bar{ width:96px; height:1px; background:rgba(245,245,250,.14); }
+      #loader .ld-bar.idle i{ transform:scaleX(.22) !important; animation:ldIdle 2.4s ease-in-out infinite; }
+      #loader.scene .ld-bar.idle i{ animation:none; } /* nothing animates unseen */
+      @keyframes ldIdle{ 0%{ transform:translateX(-100%) scaleX(.22); } 100%{ transform:translateX(460%) scaleX(.22); } }
+      #loader .ld-slow{ margin:10px 0 0; font-size:12.5px; line-height:1.5; color:#8a8fa3; max-width:340px; }
+      #loader:not(.slow) .ld-slow{ display:none; }
+      #loader .ld-wait .ld-recover{ margin:6px 0 0; font-size:12.5px; color:#8a8fa3; }
+      #loader .ld-wait .ld-recover .ld-list{ border-color:rgba(245,245,250,.25); background:transparent; font-size:12.5px; }
+      #loader .ld-fail{ display:none; }
+      #loader.failed .ld-fail{ display:block; }
+      #loader.failed .ld-status, #loader.failed .ld-slow, #loader.failed .ld-recover{ display:none; }
+      #loader .ld-fail p{ margin:0 0 12px; font-size:14px; line-height:1.5; color:#d5d8e6; }
+      #loader .ld-fail .ld-fail-why{ font-size:12.5px; color:#8a8fa3; }
+      #loader .ld-fail-acts{ display:flex; flex-wrap:wrap; gap:8px; justify-content:center; }
+      #loader .ld-fail-acts .ld-quiet{ display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:8px 18px; box-sizing:border-box;
+        border-radius:999px; border:1px solid rgba(245,245,250,.3); background:transparent; color:#f5f5fa; cursor:pointer; text-decoration:none;
+        font:500 13px/1 'Space Grotesk','Space Grotesk Fallback', Inter,'Inter Fallback', system-ui, sans-serif; letter-spacing:.03em; }
+      #loader .ld-fail-acts .ld-retry{ border-color:rgba(255,207,138,.7); color:#ffcf8a; }
+      #loader .ld-fail-acts .ld-quiet:hover{ border-color:#ffcf8a; color:#ffcf8a; }
+      #loader .ld-fail-acts .ld-quiet:focus-visible{ outline:2px solid #f0b429; outline-offset:3px; }
+      /* while loading, the bottom panel holds nothing (its status lives in the wait block) */
+      #loader:not(.scene) .ld-act .ld-status{ display:none; }
+      @media (prefers-reduced-motion: reduce){ #loader .ld-bar.idle i{ animation:none; transform:scaleX(.18) !important; } }
+      /* Title screen (Stage 3, 2026-12-31): ONE column, low on the left, in reading
+         order: identity, title, description, the two ways in side by side, the quiet
+         third choice, the scroll / swipe cue. Nothing shares a row with the title, so
+         nothing can overlap it at any width; the moon, NAJMA and the pavilion stay clear. */
+      #loader.starfall .loader-actions .ld-roam{ flex-basis:100%; text-align:left; padding-left:2px; padding-right:0; }
+      #loader.starfall .opening-cue{ text-align:left; margin-top:6px; font-size:11.5px; letter-spacing:.12em; opacity:1; color:#f2c98c; }
+      #loader.starfall .ld-act{ display:flex; flex-direction:column; align-items:stretch; }
+      @media (min-width:1000px) and (min-height:560px){
+        #loader.starfall .ld-shade{ background:radial-gradient(ellipse 60% 60% at 0% 100%, rgba(4,6,18,.74) 0%, rgba(4,6,18,.4) 48%, transparent 78%); }
+        #loader.starfall .ld-panel{ inset:auto; left:calc(clamp(32px,5vw,80px) + var(--safe-l)); bottom:calc(clamp(24px,5.5vh,56px) + var(--safe-b));
+          width:min(640px, 56vw); max-width:none; }
+        #loader.starfall .ld-text{ position:static; max-width:none; }
+        /* the title on one line: the column stays low, under the lanterns */
+        #loader.starfall .loader-name{ font-size:clamp(26px,2.4vw,38px); letter-spacing:.1em; white-space:nowrap; }
+        #loader.starfall .loader-tag{ margin-top:10px; }
+        #loader.starfall .ld-intro{ margin-top:2px; }
+        /* the actions: [Enter the Garden] [Explore the Website], then the quiet row:
+           "or roam the garden freely" · the scroll cue */
+        #loader.starfall .ld-act{ position:static; transform:none; text-align:left; margin-top:22px;
+          flex-direction:row; flex-wrap:wrap; align-items:center; column-gap:12px; row-gap:6px; }
+        #loader.starfall .ld-act > .ld-status{ flex-basis:100%; order:0; }
+        #loader.ready.starfall .ld-act .loader-actions{ display:contents; }
+        #loader.starfall .ld-act .loader-actions > *{ animation:ldIn .7s ease 1.1s both; }
+        #loader.shown.starfall .ld-act .loader-actions > *{ animation-delay:0s; animation-duration:.2s; }
+        #loader.starfall .ld-act .ld-enter{ order:1; }
+        #loader.starfall .ld-act .ld-site{ order:2; }
+        #loader.starfall .ld-act::before{ content:''; flex-basis:100%; height:0; order:3; }
+        #loader.starfall .ld-act .loader-actions .ld-roam{ order:4; flex-basis:auto; margin:0 0 0 -2px; padding-left:2px; }
+        #loader.starfall .ld-act .opening-cue{ order:5; margin:0; }
+        #loader.starfall .ld-act .opening-cue::before{ content:'·'; margin-right:12px; color:#8a8fa3; }
+      }
+      @media (min-width:1000px) and (max-height:820px){ #loader.starfall .ld-intro{ display:none; } }
+      /* Phones (portrait): a composition of its own at the bottom, full width: both
+         ways in stacked as full-width buttons on narrow phones (no squeezed labels),
+         side by side from 420 px. The top half keeps the moon, NAJMA and the pavilion. */
+      @media (max-width:700px){
+        #loader.starfall .ld-panel{ left:calc(20px + var(--safe-l)); right:calc(20px + var(--safe-r)); bottom:calc(16px + var(--safe-b)); }
+        #loader.starfall .loader-name{ font-size:clamp(25px,7.6vw,34px); letter-spacing:.08em; }
+        #loader.starfall .loader-tag{ margin-top:8px; }
+        #loader.starfall .loader-actions{ margin-top:18px; gap:10px; }
+        #loader.starfall .loader-actions .ld-enter, #loader.starfall .loader-actions .ld-site{ flex:1 1 150px; padding:12px 14px; }
+        #loader.starfall .loader-actions .ld-roam{ margin-top:-4px; }
+      }
+      @media (max-width:419px){
+        #loader.starfall .loader-actions .ld-enter, #loader.starfall .loader-actions .ld-site{ flex:1 1 100%; min-height:46px; }
+        #loader.starfall .loader-actions{ gap:8px; }
+      }
+      @media (max-width:419px) and (max-height:700px){
+        #loader.starfall .loader-name{ font-size:clamp(24px,7.4vw,28px); }
+        #loader.starfall .loader-tag{ font-size:13px; }
+        #loader.starfall .loader-actions{ margin-top:14px; }
+        #loader.starfall .loader-actions .ld-enter, #loader.starfall .loader-actions .ld-site{ min-height:44px; padding:10px 14px; }
+      }
       @media (prefers-reduced-motion: reduce){ #loader *, #loader{ transition:none !important; animation:none !important; } }
     </style>
   </head>
@@ -198,6 +286,21 @@
     <section id="loader" class="loading" aria-label="Welcome" aria-busy="true">
       <div class="ld-veil" aria-hidden="true"></div>
       <div class="ld-shade" aria-hidden="true"></div>
+      <div class="ld-wait">
+        <div class="ld-status" role="status">
+          <span class="ld-bar idle" role="progressbar" aria-label="Opening the garden" aria-valuemin="0" aria-valuemax="100"><i></i></span>
+          <span class="ld-stage">Opening the garden…</span>
+        </div>
+        <p class="ld-slow">First visits take a little longer while the garden is prepared for this device.</p>
+        <p class="ld-recover" hidden>Prefer not to wait?<a class="ld-list" href="website/">Open the portfolio website</a></p>
+        <div class="ld-fail" role="alert">
+          <p>The garden couldn’t finish loading.<br><span class="ld-fail-why">The connection or this device may have interrupted it.</span></p>
+          <div class="ld-fail-acts">
+            <button type="button" class="ld-quiet ld-retry">Try again</button>
+            <a class="ld-quiet" href="website/">Explore the website</a>
+          </div>
+        </div>
+      </div>
       <div class="ld-panel">
         <div class="ld-text">
           <p class="loader-kicker">Najma Lanka · Portfolio</p>
@@ -206,12 +309,11 @@
           <p class="ld-intro">Discover my work through a moonlit journey.</p>
         </div>
         <div class="ld-act">
-        <div class="ld-status" role="status">
-          <span class="ld-bar" role="progressbar" aria-label="Preparing the garden" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></span>
-          <span class="ld-stage">Preparing the garden…</span>
+        <div class="ld-status">
+          <span class="ld-bar" aria-hidden="true"><i></i></span>
+          <span class="ld-stage"></span>
         </div>
         <div class="loader-actions opening-actions"></div>
-        <p class="ld-recover" hidden>The garden is taking longer than usual.<a class="ld-list" href="website/">Open the portfolio website</a></p>
         </div>
       </div>
     </section>
@@ -220,6 +322,32 @@
         This portfolio needs JavaScript. Contact: lankanajma@gmail.com
       </p>
     </noscript>
-    <script type="module" src="/src/main.js"></script>
+    <script>
+      // Loading watchdog (works even if the app script never arrives): a reassurance
+      // after 5 s; the failure state (Retry = a clean reload, or the website) when the
+      // garden isn't drawn and NOTHING has progressed for 30 s (no new loading stage,
+      // no finished download), or the app script fails to load. Progress that resumes
+      // takes the failure state away again (a slow connection is not a broken one).
+      (function () {
+        var L = document.getElementById('loader');
+        if (!L) return;
+        var drawn = function () { return !L.isConnected || L.classList.contains('scene'); };
+        var last = Date.now(), seen = 0, dead = false;
+        window.__sgProgress = function () { last = Date.now(); if (L.classList.contains('failed') && !dead) { L.classList.remove('failed'); L.setAttribute('aria-busy', 'true'); } };
+        var fail = function () { if (!drawn()) { L.classList.add('failed'); L.setAttribute('aria-busy', 'false'); } };
+        window.__sgLoadFail = function () { dead = true; fail(); };
+        setTimeout(function () { if (!drawn()) L.classList.add('slow'); }, 5000);
+        var tick = setInterval(function () {
+          if (drawn()) { clearInterval(tick); return; }
+          var n = performance.getEntriesByType ? performance.getEntriesByType('resource').length : 0;
+          if (n !== seen) { seen = n; window.__sgProgress(); }
+          if (Date.now() - last > 30000) fail();
+        }, 1000);
+        // the app script failed to download (its tag may be moved by the build)
+        addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') window.__sgLoadFail(); }, true);
+        L.querySelector('.ld-retry').addEventListener('click', function () { location.reload(); });
+      })();
+    </script>
+    <script type="module" src="/src/main.js" onerror="window.__sgLoadFail && window.__sgLoadFail()"></script>
   </body>
 </html>

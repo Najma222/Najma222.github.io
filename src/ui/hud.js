@@ -18,7 +18,7 @@ export function createHud(root, { destinations, onJump }) {
   // lanterns themselves are all warm candlelight): hollow = unlit, filled = lit.
   const dotsWrap = el('span', 'progress-dots');
   dotsWrap.setAttribute('aria-hidden', 'true');
-  const dots = destinations.filter((d) => d.color).map((d) => {
+  const dots = destinations.filter((d) => d.lantern).map((d) => { // lanterns only
     const dot = el('span', `pdot pdot-${d.color}`);
     dotsWrap.append(dot);
     return dot;
@@ -154,6 +154,8 @@ export function createHud(root, { destinations, onJump }) {
     },
     closeMenu,
     jumpTo(i) { if (destinations[i]) onJump(destinations[i]); },
+    jumpToZone(z) { const d = destinations.find((x) => x.zone === z); if (d) onJump(d); },
+    jumpToLantern(l) { const d = destinations.find((x) => x.lantern === l); if (d) onJump(d); },
 
     // Point at `target` (world position) when it is off-screen; null hides it.
     updateArrow(camera, target, w, h) {
